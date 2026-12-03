@@ -325,7 +325,9 @@ that was active before the holiday.
 
 The BSB thermostat shows the desired room temperature reported by Remocon. It can differ
 from the saved Comfort or Reduced setpoint. In Automatic and Protection the dial is
-read-only. Use the separate temperature number entities to edit the saved setpoints.
+read-only. Home Assistant can show **Auto** in the center of the dial while the
+**Zone 1 desired temperature** sensor shows the schedule's active target. Use the
+separate temperature number entities to edit the saved setpoints.
 
 Home Assistant displays the thermostat and hot-water temperatures in your configured
 unit. The integration uses Core's native temperature API where available and exchanges

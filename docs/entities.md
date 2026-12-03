@@ -121,7 +121,10 @@ cooling targets. The plant-mode select changes the Galevo plant season.
 
 The BSB thermostat and desired-temperature sensor both show the controller's desired room
 temperature. In Comfort and Reduced, the thermostat edits the corresponding seasonal
-setpoint. In Automatic and Protection, use the separate number entities to edit stored setpoints.
+setpoint. In Automatic and Protection, the target is read-only. Home Assistant's built-in
+thermostat dialog can show the mode (for example **Auto**) in the center. Read **Zone 1
+desired temperature** to see the active target in °C or °F. The smaller **Heating** label
+shows current activity. Use the separate number entities to edit stored setpoints.
 The Galevo thermostat shows the stored comfort setpoint for the selected season. When the
 Galevo plant mode is missing, the thermostat hides the seasonal target and temperature adjustment.
 Both comfort and reduced values must be present before a zone temperature can be changed.
