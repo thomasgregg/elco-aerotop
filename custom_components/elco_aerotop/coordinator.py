@@ -117,6 +117,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._zone_numbers: list[int] | None = None
         self._command_lock = asyncio.Lock()
         self._gateway_lock = asyncio.Lock()
+        self._operating_status_probe: dict[str, Any] | None = None
         self._discovery_lock = asyncio.Lock()
         # Pending holiday window edited by the date entities; only sent to
         # the gateway when the holiday switch is turned on.
@@ -816,6 +817,71 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
 
     def _gateway_backoff(self) -> float:
         return max(0.0, self._gateway_retry_not_before - asyncio.get_running_loop().time())
+
+    @callback
+    def operating_status_diagnostics(self) -> dict[str, Any]:
+        """Start one read-only sample on demand per entry load."""
+        if self._operating_status_probe is not None:
+            return self._operating_status_probe
+        if self.data is None or self.config_entry is None or self.unloading:
+            return {"state": "not_ready"}
+        if self._system_type() != SYSTEM_TYPE_BSB:
+            return {"state": "unsupported_controller"}
+        if self._gateway_backoff():
+            return {"state": "deferred_backoff"}
+        report: dict[str, Any] = {"state": "running", "readings": {}}
+        self._operating_status_probe = report
+        self.config_entry.async_create_background_task(
+            self.hass, self._async_probe_operating_status(report), "ELCO BSB operating status"
+        )
+        return report
+
+    async def _async_probe_operating_status(self, report: dict[str, Any]) -> None:
+        """Read the reference and the catalogued enum variants in independent requests."""
+        for line, address in (
+            ("8412", "5834029"),
+            ("8003", "329633"),
+            ("8003", "329634"),
+            ("8006", "333788"),
+            ("8006", "329647"),
+            ("8000", "329635"),
+            ("8000", "329636"),
+        ):
+            async with self._gateway_lock:
+                if self.unloading or self._gateway_backoff():
+                    report["state"] = "interrupted"
+                    return
+                result: dict[str, Any] = {"sampled_at": self._local_now().isoformat()}
+                report["readings"][f"{line}_{address}"] = result
+                try:
+                    async with asyncio.timeout(_BSB_PROBE_TIMEOUT):
+                        points = await self.api.async_get_bsb_points((address,))
+                except (ElcoApiError, TimeoutError) as err:
+                    result["error"] = type(err).__name__
+                    if isinstance(err, ElcoResponseError):
+                        result["http_status"] = err.status
+                        self._record_response_backoff(err)
+                    if isinstance(err, ElcoAuthenticationError):
+                        report["state"] = "authentication_failed"
+                        return
+                    continue
+                point = points.get(address)
+                if point is None:
+                    result["missing"] = True
+                    continue
+                for field in (
+                    "valueAsNumber",
+                    "valueAsString",
+                    "enumOptions",
+                    "osv",
+                    "anyError",
+                    "deviceFailure",
+                    "bsbErrorCode",
+                    "commErrorCode",
+                ):
+                    if field in point:
+                        result[field] = point[field]
+        report["state"] = "complete"
 
     def _next_transient_recovery_delay(self) -> float:
         """Return a bounded recovery delay and advance the failure count."""

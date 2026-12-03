@@ -380,9 +380,44 @@ async def test_pending_bsb_diagnostics(hass, monkeypatch):
         exported = await async_get_config_entry_diagnostics(hass, entry)
         assert exported["status"] == "waiting_for_first_snapshot"
         assert exported["data"] is None
+        assert exported["operating_status_probe"] == {"state": "not_ready"}
     finally:
         gate.set()
         await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_operating_status_probe_is_isolated_and_runs_once(hass, monkeypatch):
+    api, _ = fake_gateway(monkeypatch)
+    entry = make_entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    api.async_get_bsb_points.reset_mock()
+    api.async_get_bsb_points.side_effect = [
+        {"5834029": {"valueAsNumber": 35.5}},
+        ElcoResponseError("unavailable", status=500),
+        {"329634": {"valueAsNumber": 0, "osv": True}},
+        {},
+        {"329647": {"valueAsNumber": 51}},
+        ElcoResponseError("slow down", status=429, retry_after=60),
+    ]
+    await async_get_config_entry_diagnostics(hass, entry)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    report = (await async_get_config_entry_diagnostics(hass, entry))["operating_status_probe"]
+    assert report["state"] == "interrupted"
+    readings = report["readings"]
+    assert readings["8412_5834029"]["valueAsNumber"] == 35.5
+    assert readings["8003_329633"]["http_status"] == 500
+    assert readings["8003_329634"]["osv"] is True
+    assert readings["8006_333788"]["missing"] is True
+    assert readings["8006_329647"]["valueAsNumber"] == 51
+    assert [call.args[0] for call in api.async_get_bsb_points.await_args_list] == [
+        ("5834029",),
+        ("329633",),
+        ("329634",),
+        ("333788",),
+        ("329647",),
+        ("329635",),
+    ]
 
 
 async def test_bsb_recovers_entities_and_optional_discovery_on_first_valid_poll(hass, monkeypatch):
