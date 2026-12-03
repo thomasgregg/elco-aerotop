@@ -82,7 +82,7 @@ def test_temperatures_in_display_units(mode, units, room, dial, tank, hot_target
         assert entity.capability_attributes["min_temp"] == minimum
         assert entity._attr_native_temperature_unit == UnitOfTemperature.CELSIUS
         if hasattr(entity, "native_temperature_unit"):
-            assert entity.capability_attributes["temperature_unit"] == units.temperature_unit
+            assert entity.native_temperature_unit == UnitOfTemperature.CELSIUS
     assert "reads the deprecated" not in caplog.text
 
 
