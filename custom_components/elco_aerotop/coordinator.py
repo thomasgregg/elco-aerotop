@@ -69,6 +69,7 @@ _OPTIONAL_PROBE_TIMEOUT = 65
 _BSB_PROBE_TIMEOUT = 30
 _GALEVO_METERING_TIMEOUT = 30
 _HP_STATUS_TIMEOUT = 5
+_DHW_PROBE_INTERVAL = 300
 _TRANSIENT_RECOVERY_DELAYS = (60, 300, 900)
 _DEFAULT_RATE_LIMIT_DELAY = 300
 _TRANSIENT_RESPONSE_STATUSES = frozenset({408, 500, 502, 503, 504})
@@ -829,7 +830,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             return {"state": "unsupported_controller"}
         if self._gateway_backoff():
             return {"state": "deferred_backoff"}
-        report: dict[str, Any] = {"state": "running", "readings": {}}
+        report: dict[str, Any] = {"state": "running"}
         self._operating_status_probe = report
         self.config_entry.async_create_background_task(
             self.hass, self._async_probe_operating_status(report), "ELCO BSB operating status"
@@ -837,51 +838,45 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         return report
 
     async def _async_probe_operating_status(self, report: dict[str, Any]) -> None:
-        """Read the reference and the catalogued enum variants in independent requests."""
-        for line, address in (
-            ("8412", "5834029"),
-            ("8003", "329633"),
-            ("8003", "329634"),
-            ("8006", "333788"),
-            ("8006", "329647"),
-            ("8000", "329635"),
-            ("8000", "329636"),
-        ):
+        """Compare line 8006 with the DHW output, at five-minute intervals for one day."""
+        for attempt in range(288):
+            if attempt:
+                await asyncio.sleep(_DHW_PROBE_INTERVAL)
+            sample: dict[str, Any] = {}
+            report["latest"] = sample
+            report["sample_count"] = attempt + 1
             async with self._gateway_lock:
                 if self.unloading or self._gateway_backoff():
                     report["state"] = "interrupted"
                     return
-                result: dict[str, Any] = {"sampled_at": self._local_now().isoformat()}
-                report["readings"][f"{line}_{address}"] = result
-                try:
-                    async with asyncio.timeout(_BSB_PROBE_TIMEOUT):
-                        points = await self.api.async_get_bsb_points((address,))
-                except (ElcoApiError, TimeoutError) as err:
-                    result["error"] = type(err).__name__
-                    if isinstance(err, ElcoResponseError):
-                        result["http_status"] = err.status
-                        self._record_response_backoff(err)
-                    if isinstance(err, ElcoAuthenticationError):
-                        report["state"] = "authentication_failed"
+                for line, address in (("8006", "333788"), ("8820", "330147")):
+                    result: dict[str, Any] = {"sampled_at": self._local_now().isoformat()}
+                    sample[line] = result
+                    try:
+                        async with asyncio.timeout(_BSB_PROBE_TIMEOUT):
+                            points = await self.api.async_get_bsb_points((address,))
+                    except (ElcoApiError, TimeoutError) as err:
+                        result["error"] = type(err).__name__
+                        if isinstance(err, ElcoResponseError):
+                            result["http_status"] = err.status
+                            self._record_response_backoff(err)
+                        report["state"] = "read_failed"
                         return
-                    continue
-                point = points.get(address)
-                if point is None:
-                    result["missing"] = True
-                    continue
-                for field in (
-                    "valueAsNumber",
-                    "valueAsString",
-                    "enumOptions",
-                    "osv",
-                    "anyError",
-                    "deviceFailure",
-                    "bsbErrorCode",
-                    "commErrorCode",
-                ):
-                    if field in point:
-                        result[field] = point[field]
-        report["state"] = "complete"
+                    point = points.get(address)
+                    value = bsb_point_number(point)
+                    if value is None or (line == "8820" and value not in (0, 1)):
+                        report["state"] = "unusable_reading"
+                        return
+                    result["value"] = value
+                    for option in (point or {}).get("enumOptions") or ():
+                        if isinstance(option, dict) and option.get("value") == value:
+                            result["label"] = option.get("text")
+                            break
+            if sample["8820"]["value"] == 1:
+                report["state"] = "q3_on_observed"
+                return
+            report["last_q3_off"] = sample
+        report["state"] = "window_complete"
 
     def _next_transient_recovery_delay(self) -> float:
         """Return a bounded recovery delay and advance the failure count."""
