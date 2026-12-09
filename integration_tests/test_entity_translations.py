@@ -100,7 +100,11 @@ async def test_french_calendar_events_keep_controller_dates(hass, monkeypatch, r
     events = await hass.services.async_call(
         "calendar",
         "get_events",
-        {"entity_id": entity, "start_date_time": "2027-08-29", "end_date_time": "2027-09-06"},
+        {
+            "entity_id": entity,
+            "start_date_time": "2027-08-29T00:00:00+00:00",
+            "end_date_time": "2027-09-06T00:00:00+00:00",
+        },
         blocking=True,
         return_response=True,
     )

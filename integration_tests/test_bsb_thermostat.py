@@ -43,8 +43,10 @@ async def test_saved_mode_dial_uses_controller_value(mode, desired):
     editable = bool(entity.supported_features & ClimateEntityFeature.TARGET_TEMPERATURE)
     assert editable == (mode in (2, 3))
     if not editable:
-        with pytest.raises(HomeAssistantError, match="Comfort or Reduced"):
+        with pytest.raises(HomeAssistantError) as error:
             await entity.async_set_temperature(temperature=20)
+        assert error.value.translation_domain == "elco_aerotop"
+        assert error.value.translation_key == "select_direct_mode"
         entity.coordinator.async_set_zone_temperature.assert_not_awaited()
 
 
