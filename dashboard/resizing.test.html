@@ -76,7 +76,15 @@ async function run(){
           const summary=maintenance.lastElementChild,deltaValue=delta.lastElementChild;
           const css=(el,pseudo)=>frame.contentWindow.getComputedStyle(el,pseudo);
           const chevron=css(summary,"::after");
-          check(chevron.content==='""' && chevron.borderRightStyle==="solid" && chevron.transform===css(root.querySelector("[data-control=thermostat]"),"::after").transform,"maintenance chevron");
+          const headingChevron=css(root.querySelector("[data-control=thermostat]"),"::after");
+          const angle=transform=>{
+            const matrix=new DOMMatrixReadOnly(transform);
+            return Math.atan2(matrix.b,matrix.a);
+          };
+          // Vertical offsets use em and scale with the two labels' different text sizes.
+          check(chevron.content==='""' && chevron.borderRightStyle==="solid" &&
+            Math.abs(angle(chevron.transform)-Math.PI/4)<.001 &&
+            Math.abs(angle(chevron.transform)-angle(headingChevron.transform))<.001,"maintenance chevron");
           check(css(deltaValue).fontWeight==="400" && css(summary).fontWeight===(hasMessage?"700":"400"),"footer weights");
           check(hasMessage ? css(summary).color!==css(maintenance.firstElementChild).color : css(summary).color===css(maintenance.firstElementChild).color,"maintenance emphasis");
           opened=null;deltaValue.click();
