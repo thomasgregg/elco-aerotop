@@ -210,6 +210,9 @@ test("native editor groups every display option once and preserves existing sett
   editor._hass.language="de";editor.draw("");
   assert.equal(form.computeLabel(form.schema[3]),"Diagrammdarstellung");
   assert.equal(form.computeLabel(form.schema[5]),"Messwerte und Wartung");
+  editor._hass.language="fr-CH";editor.draw("");
+  assert.equal(form.computeLabel(form.schema[3]),"Aspect du schéma");
+  assert.equal(form.computeLabel(form.schema[5]),"Mesures et entretien");
   let saved;
   editor.setConfig=value=>{saved=value};
   editor.dispatchEvent=()=>{};

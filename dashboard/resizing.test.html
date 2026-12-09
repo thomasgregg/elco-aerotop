@@ -127,7 +127,8 @@ async function run(){
             check(bounds.top>=area.top && bounds.bottom<=area.bottom && bounds.right<=area.right,group+" outside tile");
             if(group==="heatcopy"){
               const target=copy.querySelector('[data-field="roomTarget"]');
-              check(/Automatic|Automatik/.test(target.textContent),"room mode missing from target");
+              const automatic={en:"Automatic",de:"Automatik","fr-CH":"Auto"}[card._hass.language];
+              check(target.textContent.endsWith(" · "+automatic),"localized room mode missing from target");
               const row=frame.contentWindow.getComputedStyle(target);
               check(target.getBoundingClientRect().height<=parseFloat(row.lineHeight)+1,"room target and mode wrapped");
             }
