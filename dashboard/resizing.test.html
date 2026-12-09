@@ -57,6 +57,11 @@ async function run(){
           check(ink(".heatcopy [data-i=flow]")!==ink(".tankcopy [data-field=waterTarget]"),"supply label lost its accent");
           check(!card.stage.hasAttribute("title"),"diagram-wide hover tooltip");
           check(root.querySelector("svg.scheme").getAttribute("aria-label"),"missing diagram description");
+          if (card._hass.language === "fr-CH") {
+            check(root.querySelector("[data-i=updated]").textContent === "Mis à jour","French timestamp label");
+            check(root.querySelector("[data-i=close]").textContent === "Fermer","French dialog");
+            check(root.querySelector("[data-field=tank]").textContent.includes("Sortie ECS"),"French Q3");
+          }
           check(box.width>0 && box.right<=w+1,"horizontal overflow");
           check(!fixed || box.height<=size*64-8+2,"fixed slot height "+box.height);
           check(button.hidden===!enabled,"enlarge visibility");

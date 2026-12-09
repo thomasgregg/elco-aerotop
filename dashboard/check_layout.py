@@ -19,7 +19,7 @@ def main():
             page = browser.new_page()
             page.goto(f"http://127.0.0.1:{server.server_port}/dashboard/resizing.test.html")
             page.wait_for_function(
-                """() => document.querySelector('#result').textContent.trimStart().startsWith('{')""",
+                "() => document.querySelector('#result').textContent.startsWith('{')",
                 timeout=120000,
             )
             report = json.loads(page.locator("#result").inner_text())
