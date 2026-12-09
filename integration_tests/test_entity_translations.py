@@ -4,7 +4,9 @@ import json
 import re
 from pathlib import Path
 
+import pytest
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.translation import async_get_translations
 from test_galevo_beta import galevo_fixture as galevo_fixture
 from test_lifecycle import DOMAIN, GATEWAY_ID, existing_entry, fake_gateway
 
@@ -27,18 +29,23 @@ def _messages(catalog, path=()):
             yield (*path, key), value
 
 
-def test_translation_catalogs_cover_setup_options_and_entity_names():
-    english, german, source = (
-        json.loads((COMPONENT / file).read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
-        for file in ("translations/en.json", "translations/de.json", "strings.json")
+def _catalog(path):
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_keys)
+
+
+@pytest.mark.parametrize(
+    "file", sorted((COMPONENT / "translations").glob("*.json")), ids=lambda f: f.stem
+)
+def test_translation_catalogs_cover_setup_options_and_entity_names(file):
+    english = _catalog(COMPONENT / "strings.json")
+    catalog = _catalog(file)
+    if file.stem == "en":
+        assert catalog == english
+    assert set(catalog["entity"]["sensor"]["heat_pump_mode"]["state"]) == set(
+        _EM20_MODE_STATES.values()
     )
-    assert source == english
-    for catalog in (english, german):
-        assert set(catalog["entity"]["sensor"]["heat_pump_mode"]["state"]) == set(
-            _EM20_MODE_STATES.values()
-        )
     originals = dict(_messages(english))
-    translations = dict(_messages(german))
+    translations = dict(_messages(catalog))
     assert translations.keys() == originals.keys()
     for path, original in originals.items():
         translated = translations[path]
@@ -46,15 +53,21 @@ def test_translation_catalogs_cover_setup_options_and_entity_names():
         assert sorted(re.findall(r"\{[^{}]+\}", original)) == sorted(
             re.findall(r"\{[^{}]+\}", translated)
         ), path
-        if path[0] == "entity":
-            assert path[-1] == "name" or (path[1] == "sensor" and path[-2] == "state"), path
-
-
-def test_german_labels_match_for_shared_sensors_and_controls():
-    german = json.loads((COMPONENT / "translations/de.json").read_text(encoding="utf-8"))["entity"]
+    entities = catalog["entity"]
     for left, right in (("number", "sensor"), ("select", "sensor"), ("binary_sensor", "switch")):
-        for key in german[left].keys() & german[right].keys():
-            assert german[left][key] == german[right][key], key
+        for key in entities[left].keys() & entities[right].keys():
+            assert entities[left][key] == entities[right][key], key
+
+
+@pytest.mark.parametrize(
+    ("language", "refresh", "holiday"),
+    [("fr", "Actualiser", "Vacances chauffage"), ("it", "Refresh", "Heating holiday")],
+)
+async def test_native_translations_and_english_fallback(hass, language, refresh, holiday):
+    entities = await async_get_translations(hass, language, "entity", [DOMAIN])
+    common = await async_get_translations(hass, language, "common", [DOMAIN])
+    assert entities[f"component.{DOMAIN}.entity.button.refresh.name"] == refresh
+    assert common[f"component.{DOMAIN}.common.holiday"] == holiday
 
 
 async def test_bsb_locale_upgrade_preserves_registry_and_automation_targets(hass, monkeypatch):
@@ -103,6 +116,14 @@ async def test_bsb_locale_upgrade_preserves_registry_and_automation_targets(hass
     assert registry.async_get(factor).original_name == "Energiejahresbilanz 1 – Jahresarbeitszahl"
     assert registry.async_get(heater).original_name == "Warmwasser"
     assert hass.states.get(outside).state == before_value
+    assert hass.states.get(heater).state == before_mode
+
+    await hass.config.async_update(language="fr")
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert ids() == before
+    assert registry.async_get(outside).original_name == "Température extérieure"
+    assert registry.async_get(thermostat).name == "My thermostat"
     assert hass.states.get(heater).state == before_mode
 
     await hass.services.async_call(

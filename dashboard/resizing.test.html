@@ -48,7 +48,7 @@ async function run(){
         const hasMessage=size===8;
         const code=hasMessage?"12:Service":"0:No maintenance required";
         const codeId="sensor.maintenance_code_1";
-        card.hass={...hass,states:{...states,[codeId]:{...states[codeId],state:code}},language:w%2?"de":"en",themes:{darkMode:!header}};
+        card.hass={...hass,states:{...states,[codeId]:{...states[codeId],state:code}},language:[320,768,1024].includes(w)?"fr-CH":w%2?"de":"en",themes:{darkMode:!header}};
         await wait();cases++;
         try{
           const box=card.stage.getBoundingClientRect();

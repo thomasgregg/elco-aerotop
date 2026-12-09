@@ -22,6 +22,61 @@ function fixture() {
   return {hass,sources,read:(cfg={})=>api.operation(hass,sources,cfg,Date.now())};
 }
 
+test("regional catalogs, profile changes and English fallback", () => {
+  const {CARD_MESSAGES, translator} = vm.runInNewContext("({CARD_MESSAGES, translator})", env);
+  for (const [language, catalog] of Object.entries(CARD_MESSAGES)) {
+    assert.deepEqual(Object.keys(catalog).sort(), Object.keys(CARD_MESSAGES.en).sort(), language);
+    for (const value of Object.values(catalog)) assert.ok(value.trim());
+  }
+  for (const language of ["fr", "fr-FR", "fr-CH", "FR_ca"]) {
+    assert.equal(translator({language})("updated"), "Mis à jour");
+  }
+  const hass = {locale:{language:"fr-CH"}};
+  assert.equal(translator(hass)("qOff"), "Sortie ECS inactive (Q3)");
+  hass.language = "de-DE";
+  assert.equal(translator(hass)("updated"), "Aktualisiert");
+  hass.language = "it-IT";
+  assert.equal(translator(hass)("updated"), "Updated");
+  assert.equal(translator({language:"devious"})("updated"), "Updated");
+  assert.equal(translator()("updated"), "Updated");
+  CARD_MESSAGES["fr-ch"] = {updated:"Exemple régional"};
+  try {
+    assert.equal(translator({language:"fr-CH"})("updated"), "Exemple régional");
+    assert.equal(translator({language:"fr-CH"})("maintenance"), "Entretien");
+    CARD_MESSAGES.it = {};
+    assert.equal(translator({language:"it"})("maintenance"), "Maintenance");
+  } finally { delete CARD_MESSAGES["fr-ch"]; delete CARD_MESSAGES.it; }
+});
+
+test("BSB codes give the same decisions in any controller or profile language", () => {
+  const {hass, read} = fixture();
+  for (const language of ["en", "de", "fr-CH", "it"]) {
+    hass.language=language;
+    for (const wording of ["Compressor 1 on", "Compresseur en marche", "46"]) {
+      hass.states["sensor.controller"]=state(wording, {status_code:46});
+      hass.states["sensor.run"]=state("on");
+      assert.equal(read().route,"heat");
+      hass.states["sensor.run"]=state("off");
+      assert.equal(read().conflict,true);
+      assert.equal(read().running,null);
+    }
+    hass.states["sensor.controller"]=state("Aucune demande", {status_code:51});
+    assert.equal(read().running,false);
+    hass.states["sensor.run"]=state("on");
+    assert.equal(read().conflict,true);
+    for (const [code,special] of [[125,"defrost"], [209,"cooling"], [2,"fault"]]) {
+      hass.states["sensor.controller"]=state("Compressor 1 on",{status_code:code});
+      assert.equal(read().special,special);
+      assert.equal(read().route,"none");
+    }
+    for (const attrs of [{status_code:987}, {status_code:null}, {status_code:46, restored:true}]) {
+      hass.states["sensor.controller"]=state("Compressor 1 on",attrs);
+      assert.equal(read().route,"none");
+      assert.equal(read().directOn,false);
+    }
+  }
+});
+
 test("room mode follows the selected thermostat in English and German", () => {
   const {roomMode, translator} = vm.runInNewContext("({roomMode, translator})", env);
   const thermostat = {id: "climate.zone_2"};
