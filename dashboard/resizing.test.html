@@ -73,9 +73,9 @@ async function run(){
           const css=(el,pseudo)=>frame.contentWindow.getComputedStyle(el,pseudo);
           const chevron=css(summary,"::after");
           // The vertical offset is relative to each label’s font size. Compare the rotation separately.
-          const headingChevron=css(root.querySelector("[data-control=thermostat]"),"::after");
-          const rotation=style=>new DOMMatrix(style.transform);
-          const arrow=rotation(chevron),headingArrow=rotation(headingChevron);
+          const control=layout==="justTank"?"waterHeater":"thermostat";
+          const headingChevron=css(root.querySelector('[data-control="'+control+'"]'),"::after");
+          const arrow=new DOMMatrix(chevron.transform),headingArrow=new DOMMatrix(headingChevron.transform);
           check(chevron.content==='""' && chevron.borderRightStyle==="solid" &&
             arrow.b>0 && ["a","b","c","d"].every(key=>Math.abs(arrow[key]-headingArrow[key])<.001),"maintenance chevron");
           check(css(deltaValue).fontWeight==="400" && css(summary).fontWeight===(hasMessage?"700":"400"),"footer weights");
