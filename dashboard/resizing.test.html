@@ -76,7 +76,8 @@ async function run(){
           const summary=maintenance.lastElementChild,deltaValue=delta.lastElementChild;
           const css=(el,pseudo)=>frame.contentWindow.getComputedStyle(el,pseudo);
           const chevron=css(summary,"::after");
-          const headingChevron=css(root.querySelector("[data-control=thermostat]"),"::after");
+          const control=layout==="justTank" ? "waterHeater" : "thermostat";
+          const headingChevron=css(root.querySelector("[data-control="+control+"]"),"::after");
           const angle=transform=>{
             const matrix=new DOMMatrixReadOnly(transform);
             return Math.atan2(matrix.b,matrix.a);

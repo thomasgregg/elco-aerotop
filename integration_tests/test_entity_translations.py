@@ -69,9 +69,10 @@ async def test_native_translations_and_english_fallback(hass, language, refresh,
     assert entities[f"component.{DOMAIN}.entity.button.refresh.name"] == refresh
     assert common[f"component.{DOMAIN}.common.holiday"] == holiday
     errors = await async_get_translations(hass, language, "exceptions", [DOMAIN])
-    expected = "Une température de consigne est requise" if language == "fr" else (
-        "A target temperature is required"
-    )
+    expected = {
+        "fr": "Une température de consigne est requise",
+        "it": "A target temperature is required",
+    }[language]
     assert errors[f"component.{DOMAIN}.exceptions.target_required.message"] == expected
 
 
