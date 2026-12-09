@@ -48,7 +48,8 @@ async function run(){
         const hasMessage=size===8;
         const code=hasMessage?"12:Service":"0:No maintenance required";
         const codeId="sensor.maintenance_code_1";
-        card.hass={...hass,states:{...states,[codeId]:{...states[codeId],state:code}},language:w%2?"de":"en",themes:{darkMode:!header}};
+        const language = w===320 || w===375 || w===1024 ? "fr-CH" : w%2 ? "de" : "en";
+        card.hass={...hass,states:{...states,[codeId]:{...states[codeId],state:code}},language,themes:{darkMode:!header}};
         await wait();cases++;
         try{
           const box=card.stage.getBoundingClientRect();
@@ -114,7 +115,8 @@ async function run(){
             check(bounds.top>=area.top && bounds.bottom<=area.bottom && bounds.right<=area.right,group+" outside tile");
             if(group==="heatcopy"){
               const target=copy.querySelector('[data-field="roomTarget"]');
-              check(/Automatic|Automatik/.test(target.textContent),"room mode missing from target");
+              const modeLabel = {"fr-CH":"Auto",de:"Automatik",en:"Automatic"}[language];
+              check(target.textContent.endsWith(" · "+modeLabel),"room mode missing from target");
               const row=frame.contentWindow.getComputedStyle(target);
               check(target.getBoundingClientRect().height<=parseFloat(row.lineHeight)+1,"room target and mode wrapped");
             }
