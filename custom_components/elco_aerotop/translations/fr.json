@@ -1,5 +1,11 @@
 {
   "title": "ELCO Aerotop",
+  "common": {
+    "holiday": "Vacances chauffage",
+    "holiday_reduced": "Vacances chauffage (réduit)",
+    "holiday_protection": "Vacances chauffage (hors gel)",
+    "holiday_description": "Période de vacances du circuit de chauffage ELCO BSB"
+  },
   "config": {
     "step": {
       "user": {
@@ -140,7 +146,10 @@
         "name": "Chauffage d’appoint du circuit de chauffage",
         "state": { "off": "Arrêt", "on": "Marche" }
       },
-      "heat_pump_controller_status": { "name": "État de la pompe à chaleur indiqué par le régulateur" },
+      "heat_pump_controller_status": {
+        "name": "État de la pompe à chaleur indiqué par le régulateur",
+        "state_attributes": { "status_code": { "name": "Code d’état du régulateur" } }
+      },
       "controller_clock": { "name": "Horloge du régulateur" },
       "controller_error_count": { "name": "Nombre de défauts du régulateur" },
       "cooling_2_flow_setpoint": { "name": "Consigne de départ du circuit de rafraîchissement 2" },

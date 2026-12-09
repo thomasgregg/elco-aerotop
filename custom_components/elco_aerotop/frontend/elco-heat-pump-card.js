@@ -698,22 +698,34 @@ function numberFormat(hass) {
   const locale = ({comma_decimal:"en-US",decimal_comma:"de-DE",space_comma:"fr-FR",system:globalThis.navigator?.language})[profile.number_format] || language;
   return new Intl.NumberFormat(locale,{minimumFractionDigits:1,maximumFractionDigits:1,useGrouping:profile.number_format!=="none"});
 }
+// Verified line 8006 states. Text-only overrides and older sensors retain their
+// existing behavior. An unfamiliar numeric code cannot establish a route.
+const BSB_STATUS = new Map([
+  [2, "fault"], [25, "idle"], [51, "idle"],
+  [44, "on"], [45, "on"], [46, "on"], [47, "on"],
+  [125, "defrost"], [192, "defrost"], [193, "defrost"], [194, "defrost"], [195, "defrost"],
+  [127, "cooling"], [128, "cooling"], [207, "cooling"], [208, "cooling"],
+  [209, "cooling"], [210, "cooling"],
+]);
+
 function operation(hass, sources, config, now) {
   const read = role => String(sample(hass,sources[role])?.value ?? "").trim();
   const raw = read("controller"), mode = read("mode").toLowerCase();
-  const controller = raw.toLowerCase();
-  const directOn = /^(?:compressor|verdichter)\s*(?:1|2)?\s*(?:on|ein)$/.test(controller);
-  const directIdle = /^(?:no request|keine anforderung|standby|bereitschaft)$/.test(controller);
+  const code = sample(hass, sources.controller)?.entity.attributes?.status_code;
+  const controllerState = BSB_STATUS.get(code);
+  const legacyText = code === undefined ? raw.toLowerCase() : "";
+  const directOn = controllerState === "on" || /^(?:compressor|verdichter)\s*(?:1|2)?\s*(?:on|ein)$/.test(legacyText);
+  const directIdle = controllerState === "idle" || /^(?:no request|keine anforderung|standby|bereitschaft)$/.test(legacyText);
   const run = flag(hass,sources.run);
   const conflict = (directOn && run===false) || (directIdle && run===true);
   const running = conflict ? null : directOn ? true : directIdle ? false : run;
   const heat = flag(hass,sources.heat,"heat"), cool = flag(hass,sources.cool,"cool");
   const request = flag(hass,sources.request), q3 = flag(hass,sources.q3);
-  const words = controller+" "+mode;
+  const words = legacyText+" "+mode;
   let special = "";
-  if (/abtau|defrost/.test(words)) special="defrost";
-  else if (/fault|störung|system_fail|soft_fail/.test(words)) special="fault";
-  else if (cool===true || /cooling|kühl/.test(words)) special="cooling";
+  if (controllerState === "fault" || /fault|störung|system_fail|soft_fail/.test(words)) special="fault";
+  else if (controllerState === "defrost" || /abtau|defrost/.test(words)) special="defrost";
+  else if (controllerState === "cooling" || cool===true || /cooling|kühl/.test(words)) special="cooling";
   const stamp=sample(hass,sources.freshness);
   const limit=config.stale_minutes ?? 150;
   const sampleTime=stamp ? Date.parse(stamp.value) : NaN;
