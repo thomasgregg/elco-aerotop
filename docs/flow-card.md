@@ -9,6 +9,14 @@ The editor matches entities for that device and circuit automatically. Under **E
 choose the full diagram, heating only or hot water only. **Automatic** follows the Home
 Assistant light or dark theme. The card works without a separate dashboard resource or YAML.
 
+## Language
+
+The card and editor use the current Home Assistant profile language. Regional tags such as `fr-FR` and `fr-CH` use the French catalog. Missing messages fall back through the parent language to English. Numbers and relative times follow the profile’s formatting preferences.
+
+The BSB controller-status sensor keeps the label returned by Remocon and exposes its numeric `status_code`. The card uses recognized line 8006 codes when deciding whether to animate the pump or draw a route. An unknown code suppresses the expected route. Older or manually selected text-only sensors retain the previous recognition of English and German controller labels. The codes appear in the [heat-pump status table, pages 161–163](https://assets.heizung-billiger.de/documents/emr_m_s_ma.pdf#page=161).
+
+To contribute another language, add `translations/<language>.json` beside the integration’s complete English catalog, then add a named language catalog to `CARD_MESSAGES` in the bundled card. Copy the English keys, preserve placeholders such as `{zone}`, and keep entity IDs, option values and controller codes stable. Run the card and Home Assistant translation tests. [Home Assistant translation guidance](https://contributors.home-assistant.io/core/integrations/translations/#custom-integrations)
+
 ## Read the Flow card
 
 ![Compressor on, colored supply and return pipes to the house, and a gray hot-water coil with Q3 off](images/elco-flow-card.png)

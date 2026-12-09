@@ -57,7 +57,7 @@ After setting up the integration, choose **Edit dashboard → Add card → ELCO 
 
 On BSB gateways with maintenance sensors, tap **Maintenance** in the heat pump panel to see both controller messages and their priorities. Under **Edit card → Readings and maintenance**, you can show or hide **Maintenance** and **Difference ΔT** independently.
 
-The card and its editor follow your Home Assistant language, with English and German translations and English as the fallback.
+The card and its editor follow your Home Assistant language, with English, German and French translations. Regional French profiles use French on the card. Home Assistant uses English for missing integration translations, and the card follows the same fallback policy.
 
 In **Edit card → Diagram appearance → Heat pump symbol**, choose **Fan** (default) or **Ground heat** for a ground-source installation such as the AQUATOP S. When the pump runs, a soft highlight rises along three fixed curves beneath the ground line.
 
