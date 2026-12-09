@@ -8,7 +8,7 @@ import pytest
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.translation import async_get_translations
 from test_galevo_beta import galevo_fixture as galevo_fixture
-from test_lifecycle import DOMAIN, GATEWAY_ID, existing_entry, fake_gateway
+from test_lifecycle import DOMAIN, FIXTURE, GATEWAY_ID, existing_entry, fake_gateway, make_entry
 
 from custom_components.elco_aerotop.sensor import _EM20_MODE_STATES
 
@@ -74,6 +74,41 @@ async def test_native_translations_and_english_fallback(hass, language, refresh,
         "it": "A target temperature is required",
     }[language]
     assert errors[f"component.{DOMAIN}.exceptions.target_required.message"] == expected
+
+
+@pytest.mark.parametrize(
+    ("reduced", "summary"),
+    [
+        (True, "Vacances chauffage (réduit)"),
+        (False, "Vacances chauffage (hors gel)"),
+        (None, "Vacances chauffage"),
+    ],
+)
+async def test_french_calendar_events_keep_controller_dates(hass, monkeypatch, reduced, summary):
+    periods = json.loads((COMPONENT.parents[1] / "tests/fixtures/bsb_holidays.json").read_text())
+    zone = FIXTURE["get_data"]["zoneData"]
+    monkeypatch.setitem(zone, "holidays", periods["holidays"])
+    monkeypatch.setitem(zone, "useReducedOperationModeOnHoliday", reduced)
+    fake_gateway(monkeypatch)
+    entry = make_entry(hass)
+    await hass.config.async_update(language="fr")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    entity = er.async_get(hass).async_get_entity_id(
+        "calendar", DOMAIN, f"{GATEWAY_ID}_zone_1_holidays"
+    )
+    events = await hass.services.async_call(
+        "calendar",
+        "get_events",
+        {"entity_id": entity, "start_date_time": "2027-08-29", "end_date_time": "2027-09-06"},
+        blocking=True,
+        return_response=True,
+    )
+    event = events[entity]["events"][0]
+    assert event["summary"] == summary
+    assert event["description"] == "Période de vacances du circuit de chauffage ELCO BSB"
+    assert event["start"] == "2027-08-30"
+    assert event["end"] == "2027-09-05"
 
 
 async def test_bsb_locale_upgrade_preserves_registry_and_automation_targets(hass, monkeypatch):
