@@ -176,10 +176,14 @@ class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="target_required")
         cooling = self._is_cooling
         if cooling is None:
-            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="season_unavailable")
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="season_unavailable"
+            )
         mode = self._zone.mode.value
         if self._is_bsb and mode not in (ZONE_MODE_COMFORT, ZONE_MODE_REDUCED):
-            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="select_direct_mode")
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="select_direct_mode"
+            )
         kind = "reduced" if self._is_bsb and mode == ZONE_MODE_REDUCED else "comfort"
         await self.coordinator.async_set_zone_temperature(
             self._zone_number,
