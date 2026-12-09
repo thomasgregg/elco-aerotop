@@ -68,6 +68,11 @@ async def test_native_translations_and_english_fallback(hass, language, refresh,
     common = await async_get_translations(hass, language, "common", [DOMAIN])
     assert entities[f"component.{DOMAIN}.entity.button.refresh.name"] == refresh
     assert common[f"component.{DOMAIN}.common.holiday"] == holiday
+    errors = await async_get_translations(hass, language, "exceptions", [DOMAIN])
+    expected = "Une température de consigne est requise" if language == "fr" else (
+        "A target temperature is required"
+    )
+    assert errors[f"component.{DOMAIN}.exceptions.target_required.message"] == expected
 
 
 async def test_bsb_locale_upgrade_preserves_registry_and_automation_targets(hass, monkeypatch):
