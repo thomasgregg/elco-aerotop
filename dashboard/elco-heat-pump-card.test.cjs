@@ -157,6 +157,73 @@ test("renamed entities, zone isolation, optional overrides and controller family
   assert.equal(api.resolveSources(rows,{},1).thermostat,undefined);
   assert.equal(api.resolveSources(rows,{entities:{hkTarget:"sensor.manual_target"}},2).hkTarget.id,"sensor.manual_target");
 });
+test("hot-water estimate is opt-in, follows renamed entities and never replaces an unavailable Q3",async()=>{
+  const card=makeCard();
+  const editor=Object.create(api.ElcoHeatPumpEditor.prototype);
+  Object.assign(editor,{form:{},isConnected:true});
+  card.fields.tank={...mockVisibilityElement({}),setAttribute(){},hasAttribute:()=>false};
+  const row=(id,key)=>({entity_id:"binary_sensor."+id,unique_id:"example_"+key,platform:"elco_aerotop",device_id:"example"});
+  const estimate=row("renamed","dhw_charging"), q3=row("reported","dhw_output_active");
+  const run=row("running","heat_pump_running"), heat=row("circuit","zone_1_heating_active");
+  const hass={states:{},entities:{},connection:{connected:true},callWS:async()=>hass.entities};
+  hass.states[run.entity_id]=state("on");
+  hass.states[heat.entity_id]=state("off");
+  hass.states[estimate.entity_id]=state("on",{friendly_name:"Tank signal"});
+  async function render(rows,entities={}) {
+    hass.entities=Object.fromEntries(rows.map(entry=>[entry.entity_id,entry]));
+    for (const view of [card,editor]) {
+      view.setConfig({device_id:"example",entities});
+      view.hass=hass;
+      await view._record.promise;
+    }
+  }
+  const label=()=>editor.form.computeLabel({name:"q3"});
+  const expectTank=(label,route)=>{
+    assert.equal(card.fields.tank.textContent,label);
+    assert.equal(card.board.dataset.route,route);
+  };
+  await render([run,heat,{...estimate,disabled_by:"integration"}]);
+  expectTank("Output unknown (Q3)","none");
+  assert.equal(card._sources.q3,undefined);
+  await render([run,heat,estimate]);
+  for(const [language,on,off,unknown,source] of [
+    ["en","Charging (estimated)","Idle (estimated)","Unknown (estimated)","Estimated hot-water charging"],
+    ["de","Lädt (geschätzt)","Inaktiv (geschätzt)","Unbekannt (geschätzt)","Geschätzte Warmwasserladung"],
+    ["fr","En charge (estimation)","Au repos (estimation)","Inconnu (estimation)","Charge estimée du ballon"],
+  ]){
+    hass.language=language;
+    for(const [reading,active,text,route] of [
+      [state("on"),"off",on,"tank"],[state("off"),"on",off,"heat"],
+      [state("on"),"on",on,"none"],[state("unavailable"),"off",unknown,"none"],
+      [state("on",{restored:true}),"off",unknown,"none"],
+    ]){
+      hass.states[estimate.entity_id]=reading;
+      hass.states[heat.entity_id]=state(active);
+      card.hass=hass;editor.hass=hass;
+      expectTank(text,route);
+      assert.equal(label(),source);
+      assert.equal(card.fields.tank.dataset.entity,estimate.entity_id);
+    }
+  }
+  hass.language="en";
+  hass.states[estimate.entity_id]=state("on");
+  for(const signals of [[estimate,q3],[q3,estimate]]){
+    await render([run,heat,...signals]);
+    expectTank("Output unknown (Q3)","none");
+    assert.equal(card.fields.tank.dataset.entity,q3.entity_id);
+    assert.equal(label(),"DHW output Q3");
+  }
+  hass.states[q3.entity_id]=state("off");
+  card.hass=hass;expectTank("Output off (Q3)","none");
+  await render([run,heat,estimate,q3],{q3:estimate.entity_id});
+  expectTank("Charging (estimated)","tank");
+  await render([run,heat,q3,{...estimate,device_id:"other",translation_key:"dhw_charging"}],{q3:estimate.entity_id});
+  expectTank("Charging (estimated)","tank");
+  await render([run,heat,q3,{...estimate,device_id:"other",translation_key:"dhw_charging"}]);
+  expectTank("Output off (Q3)","none");
+  await render([run,heat,estimate],{q3:"binary_sensor.custom"});
+  expectTank("Output unknown (Q3)","none");
+});
 test("readings without a matching entity turn invisible while mapped ones stay visible",async()=>{
   const card=makeCard();
   // A Galevo-like device: flow and circuit temperatures exist, the heat-pump
