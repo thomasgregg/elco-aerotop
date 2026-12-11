@@ -330,9 +330,34 @@ supply only some readings. Once the sensors appear, use their actual entity IDs 
 | Flame on | `binary_sensor.<device>_flame_on` | Enabled | Boiler capability or flame state exists |
 | Zone `<zone>` heat request | `binary_sensor.<device>_zone_<zone>_heat_request` | Enabled | A zone request flag is returned |
 | Domestic hot water boost | `binary_sensor.<device>_dhw_boost` | Enabled | Remocon returns `IsDhwBoost` |
+| Estimated DHW charging | `binary_sensor.<device>_dhw_charging` | Disabled | Galevo EM20 flow temperature and heating flow setpoint exist |
 
 On cooling-capable systems, heat request may represent a combined heating-or-cooling request. The
 thermostat activity is preferable when separate heating/cooling flags are returned.
+
+**Estimated DHW charging** is a derived reading for Galevo plants with an EM20 energy manager,
+which report no direct hot-water charging state. It is disabled by default while its accuracy
+is evaluated; enable it in the entity registry to use it. The estimate turns on when the
+heat-pump flow temperature (EM20 item 348) exceeds the heating-circuit flow setpoint by at
+least 11 K: space heating tracks its weather-compensated setpoint within a few kelvin and
+transient compressor-startup spikes were observed up to 10 K of excess, while hot-water
+charging drives the flow far above it (18 K and more in validation). The estimate is
+unavailable when either reading is missing, invalid, or out of service. It lags real events
+by the polling interval and can briefly outlast the end of charging while the flow
+temperature decays. The two inputs refresh on different cadences — the setpoint rides the
+core snapshot, the flow reading a trailing batch — so the estimate only recomputes when a
+batch completes and never pairs a fresh setpoint with a stale flow; between batches it
+holds the last sound pairing, and the first value after enabling appears with the next
+completed batch.
+
+To check the estimate on your installation, record the polling interval and choose a
+continuous stretch of tank-temperature history. First mark each sustained rise in tank
+temperature (the initial evaluation used a rise of at least 2 K). Then compare those
+intervals with the estimate’s on/off history. Report any missed reheats, any on periods
+without a corresponding tank rise, and how early or late the estimate switched at each
+end. Include the local time zone and any gaps in the readings. The initial evaluation
+used five-minute data. At the default hourly polling interval, a short reheat can start
+and finish between readings.
 
 ## Diagnostic configuration values
 

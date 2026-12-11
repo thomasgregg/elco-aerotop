@@ -4,7 +4,7 @@ import asyncio
 import json
 from copy import deepcopy
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
@@ -434,6 +434,24 @@ async def test_bsb_confirmed_target_survives_bad_data_and_reload(hass, monkeypat
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done(wait_background_tasks=True)
     assert float(hass.states.get(entity_id).state) == 39
+
+
+async def test_bsb_identical_status_batch_does_not_notify_again(hass, monkeypatch):
+    api, _ = fake_gateway(monkeypatch)
+    entry = make_entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    coordinator = entry.runtime_data
+    listener = Mock()
+    unsubscribe = coordinator.async_add_listener(listener)
+    try:
+        api.async_get_bsb_points.return_value = {"334296": {"valueAsNumber": 5}}
+        await coordinator._async_refresh_hp_status()
+        listener.assert_called_once_with()
+        await coordinator._async_refresh_hp_status()
+        listener.assert_called_once_with()
+    finally:
+        unsubscribe()
 
 
 async def test_bsb_flow_readings_arrive_before_other_diagnostics(hass, monkeypatch):
