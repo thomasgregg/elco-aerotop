@@ -9,12 +9,16 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 
-from .bsb_controls import HOLIDAY_OPERATING_LEVEL_ADDRESS, HOLIDAY_OPERATING_LEVEL_OPTIONS
+from .bsb_controls import (
+    HOLIDAY_OPERATING_LEVEL_ADDRESS,
+    HOLIDAY_OPERATING_LEVEL_OPTIONS,
+    holiday_level_option,
+)
 from .const import GALEVO_PLANT_MODE_WRITE_ENABLED, GALEVO_WRITES_ENABLED, SYSTEM_TYPE_GALEVO
 from .control_mapping import dhw_modes_are_mapped, zone_modes_are_mapped
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
-from .models import bsb_point_value, galevo_item_writable
+from .models import bsb_point_available, bsb_point_value, galevo_item_writable
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -227,15 +231,9 @@ class ElcoHolidayOperatingLevelSelect(ElcoAerotopEntity, SelectEntity):
 
     @property
     def current_option(self) -> str | None:
-        label = bsb_point_value(
-            self.coordinator.data.discovery.bsb_points.get(HOLIDAY_OPERATING_LEVEL_ADDRESS)
-        )
-        if isinstance(label, str):
-            normalized = label.casefold()
-            if "reduced" in normalized:
-                return "Reduced"
-            if "frost" in normalized or "protection" in normalized:
-                return "Frost protection"
+        point = self.coordinator.data.discovery.bsb_points.get(HOLIDAY_OPERATING_LEVEL_ADDRESS)
+        if bsb_point_available(point) and (option := holiday_level_option(bsb_point_value(point))):
+            return option
         zone = self.coordinator.data.zones.get(1)
         if zone is None or zone.use_reduced_operation_mode_on_holiday is None:
             return None

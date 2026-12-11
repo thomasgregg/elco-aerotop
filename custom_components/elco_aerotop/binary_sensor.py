@@ -14,12 +14,12 @@ from .const import SYSTEM_TYPE_BSB, SYSTEM_TYPE_GALEVO
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
 from .galevo import dhw_charging_inputs_available, estimated_dhw_charging
-from .models import ElcoData
+from .models import ElcoData, galevo_item_available
 
 
 def _system_boolean(data: ElcoData, item_id: str, zone: int = 0) -> bool | None:
     item = data.discovery.system_item(item_id, zone)
-    if not item or item.get("error") is True or item.get("invalid") is True:
+    if not item or not galevo_item_available(item):
         return None
     value = item.get("value")
     if isinstance(value, bool):

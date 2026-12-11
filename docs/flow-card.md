@@ -21,7 +21,7 @@ To contribute a language, add a file beside `translations/en.json` in the integr
 
 In the screenshot, the compressor is on and the heating circuit is active. The orange supply and turquoise return trace the expected route through the house. The heat pump reports 43.4 °C supply and 35.3 °C return, a difference of 8.1 K. The circuit supply is 43.3 °C. Its room target is 23.0 °C in Automatic mode. The hot-water output (Q3) is off, so the tank coil is gray. The tank is at 47.8 °C with a comfort target of 48.0 °C.
 
-The room target belongs to the selected heating zone. When its thermostat reports a mode, the card shows it beside the temperature, for example **Room target 20.0 °C · Comfort**. The other supported modes are Reduced, Automatic and Protection. Supply is the temperature of the water circulating through that zone. The tank reading and its comfort target refer to domestic hot water.
+The room target belongs to the selected heating zone. When its thermostat reports a mode, the card shows it beside the temperature, for example **Room target 20.0 °C · Comfort**. The other supported modes are Reduced, Automatic and Protection. The card automatically shows measured circuit supply for the primary circuit. For another zone, you can assign a measured supply sensor in the card editor. The tank target follows the integration’s domestic hot-water target when available, with the comfort number or water-heater target as fallbacks.
 
 ### When a reading appears
 

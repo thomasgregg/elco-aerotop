@@ -78,3 +78,32 @@ def test_holiday_level_rejects_an_option_not_offered_by_controller() -> None:
 
     with pytest.raises(ValueError, match="does not offer"):
         holiday_level_value(point, "Reduced")
+
+
+@pytest.mark.parametrize(
+    ("label", "option"),
+    [
+        ("Reduziert", "Reduced"),
+        ("Réduit", "Reduced"),
+        ("Frostschutz", "Frost protection"),
+        ("Hors gel", "Frost protection"),
+    ],
+)
+def test_localized_holiday_options(label, option):
+    point = _point(HOLIDAY_OPERATING_LEVEL_ADDRESS, 7, enumOptions=[{"value": 7, "text": label}])
+    assert holiday_level_value(point, option) == 7
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        [{"value": 1.5, "text": "Reduced"}],
+        [{"value": 1, "text": "Reduced"}, {"value": 2, "text": "Reduced"}],
+        [{"value": 1, "text": "Reduced"}, {"value": 1, "text": "Frost protection"}],
+        [{"value": 1, "text": "Not reduced"}],
+    ],
+)
+def test_unusable_holiday_enum_is_rejected(options):
+    point = _point(HOLIDAY_OPERATING_LEVEL_ADDRESS, 1, enumOptions=options)
+    with pytest.raises(ValueError):
+        holiday_level_value(point, "Reduced")

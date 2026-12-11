@@ -43,6 +43,7 @@ def _install_homeassistant_stubs() -> None:
 
         def __init__(self, hass, _logger, **_kwargs) -> None:
             self.hass = hass
+            self.last_update_success = True
             self.data = None
 
         async def async_refresh(self) -> None:
@@ -1011,3 +1012,73 @@ def test_platform_registers_late_entities_once_and_stops_on_unload() -> None:
     for job in entry.on_unload:
         job()
     assert coordinator._listeners == {}
+
+
+@pytest.mark.parametrize("raw", [{}, {"holidays": None}, {"holidays": [{"index": 0}]}])
+def test_cancellation_requires_authoritative_holiday_list(raw):
+    data = _data()
+    data.zones[1] = ZoneState.parse(1, raw)
+    assert not ElcoDataUpdateCoordinator._zone_holiday_cancelled(
+        data, 1, 0, HOLIDAY_START.date(), HOLIDAY_END
+    )
+
+
+@pytest.mark.parametrize("phase", ["preflight", "write", "verification", "dhw"])
+async def test_rate_limit_blocks_subsequent_commands(phase):
+    error = ElcoResponseError("slow down", status=503, retry_after=60)
+    api = FakeApi(
+        [error] if phase == "dhw" else None,
+        bsb_responses={"preflight": [error], "verification": [_bsb_points(), error]}.get(phase),
+        write_responses=[error] if phase == "write" else None,
+    )
+    coordinator = _coordinator(api)
+    with pytest.raises(HomeAssistantError):
+        if phase == "dhw":
+            await coordinator.async_set_dhw(comfort=48)
+        else:
+            await coordinator.async_set_bsb_number("heating_curve_slope_720", 1.0)
+    assert 0 < coordinator._gateway_backoff() <= 60
+    reads = len(api.bsb_read_arguments)
+    writes = len(api.write_calls)
+    with pytest.raises(HomeAssistantError, match="delay"):
+        await coordinator.async_set_bsb_number("heating_curve_slope_720", 1.0)
+    assert len(api.bsb_read_arguments) == reads
+    assert len(api.write_calls) == writes
+
+
+async def test_bsb_controls_resume_after_headerless_rate_limit_and_stop_on_unload():
+    api = FakeApi(
+        bsb_responses=[
+            ElcoResponseError("rate limited", status=429),
+            _bsb_points(),
+            _bsb_points(slope=1.0),
+        ]
+    )
+    coordinator = _coordinator(api)
+    coordinator.async_refresh = AsyncMock()
+    with pytest.raises(HomeAssistantError):
+        await coordinator.async_set_bsb_number("heating_curve_slope_720", 1.0)
+    assert 299 <= coordinator._gateway_backoff() <= 300
+    with pytest.raises(HomeAssistantError, match="delay"):
+        await coordinator.async_cancel_zone_holiday(1)
+    assert api.get_data_calls == 0
+    coordinator._gateway_retry_not_before = asyncio.get_running_loop().time() - 1
+    await coordinator.async_set_bsb_number("heating_curve_slope_720", 1.0)
+    assert len(api.write_calls) == 1
+    coordinator.unloading = True
+    with pytest.raises(HomeAssistantError, match="unloading"):
+        await coordinator.async_set_bsb_number("heating_curve_slope_720", 1.0)
+    assert len(api.bsb_read_arguments) == 3
+
+
+def test_conflicting_readbacks_cannot_confirm_holiday_changes():
+    deleted = _holiday(deleted=True)
+    data = _data(holidays=[deleted, {"index": 0}])
+    assert not ElcoDataUpdateCoordinator._zone_holiday_cancelled(
+        data, 1, 0, HOLIDAY_START.date(), HOLIDAY_END
+    )
+    other = {**_holiday(), "index": 1, "fromAsIso": "2027-08-31"}
+    data = _data(holidays=[other, _holiday()])
+    assert not ElcoDataUpdateCoordinator._zone_holiday_matches(
+        data, 1, HOLIDAY_END, None, HOLIDAY_START.date()
+    )
