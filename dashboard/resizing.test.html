@@ -19,7 +19,7 @@ async function run(){
   doc.body.append(card);
   const samples={heat_pump_flow_temperature:42.1,heat_pump_return_temperature:34.3,heat_pump_flow_setpoint:37.5,
     zone_1_heating_flow_temperature:42,zone_1_desired_temperature:23,outside_temperature:-6.1,dhw_current_temperature:48.8,
-    heat_pump_running:"on",zone_1_heating_active:"on",dhw_output_active:"off",last_successful_update:new Date().toISOString(),
+    heat_pump_running:"on",zone_1_heating_active:"on",dhw_output_active:"off",dhw_charging:"on",last_successful_update:new Date().toISOString(),
     zone_1_thermostat:"auto",domestic_hot_water:"auto",refresh:"unknown",
     maintenance_code_1:"0:No maintenance required",maintenance_priority_1:0,maintenance_code_2:"0",maintenance_priority_2:0};
   const entities={},states={};
@@ -118,6 +118,17 @@ async function run(){
             if(!copy.getClientRects().length)continue;
             const bounds=copy.getBoundingClientRect();
             check(bounds.top>=area.top && bounds.bottom<=area.bottom && bounds.right<=area.right,group+" outside tile");
+            if(group==="tankcopy"){
+              const status=copy.querySelector('[data-field="tank"]');
+              const reading=copy.querySelector(".reading");
+              const before=[status.offsetTop,reading.getBoundingClientRect().top];
+              card.setConfig({...config,entities:{q3:"binary_sensor.dhw_charging"}});
+              const expected={"fr-CH":"En charge (estimation)",de:"Lädt (geschätzt)",en:"Charging (estimated)"}[language];
+              check(status.textContent===expected,"missing localized charging estimate");
+              check(status.scrollWidth<=status.clientWidth+1,"estimated subtitle clipped");
+              check(status.offsetTop===before[0] && reading.getBoundingClientRect().top===before[1],"estimated subtitle shifted tank readings");
+              card.setConfig(config);
+            }
             if(group==="heatcopy"){
               const target=copy.querySelector('[data-field="roomTarget"]');
               const modeLabel = {"fr-CH":"Auto",de:"Automatik",en:"Automatic"}[language];

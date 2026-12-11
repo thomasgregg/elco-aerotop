@@ -267,6 +267,11 @@ const CARD_MESSAGES = {
     qOn: "Output on (Q3)",
     qOff: "Output off (Q3)",
     qUnknown: "Output unknown (Q3)",
+    estimatedSource: "Estimated hot-water charging",
+    chargingOn: "Charging (estimated)",
+    chargingOff: "Idle (estimated)",
+    chargingUnknown: "Unknown (estimated)",
+    estimatedFlowHint: "Arrows show the expected water path. Hot-water charging is estimated from temperatures. The heat pump symbol shows operation.",
     cooling: "Cooling",
     defrost: "Defrost",
     fault: "Fault",
@@ -378,6 +383,11 @@ const CARD_MESSAGES = {
     qOn: "Ausgang ein (Q3)",
     qOff: "Ausgang aus (Q3)",
     qUnknown: "Ausgang unbekannt (Q3)",
+    estimatedSource: "Geschätzte Warmwasserladung",
+    chargingOn: "Lädt (geschätzt)",
+    chargingOff: "Inaktiv (geschätzt)",
+    chargingUnknown: "Unbekannt (geschätzt)",
+    estimatedFlowHint: "Pfeile zeigen den erwarteten Wasserweg. Die Warmwasserladung wird anhand der Temperaturen geschätzt. Das Wärmepumpensymbol zeigt den Betrieb an.",
     cooling: "Kühlen",
     defrost: "Abtauen",
     fault: "Störung",
@@ -489,6 +499,11 @@ const CARD_MESSAGES = {
     qOn: "Sortie active (Q3)",
     qOff: "Sortie inactive (Q3)",
     qUnknown: "Sortie inconnue (Q3)",
+    estimatedSource: "Charge estimée du ballon",
+    chargingOn: "En charge (estimation)",
+    chargingOff: "Au repos (estimation)",
+    chargingUnknown: "Inconnu (estimation)",
+    estimatedFlowHint: "Les flèches indiquent le trajet prévu de l’eau. La charge du ballon est estimée à partir des températures. Le symbole de la pompe à chaleur indique son fonctionnement.",
     cooling: "Rafraîchissement",
     defrost: "Dégivrage",
     fault: "Défaut",
@@ -546,6 +561,7 @@ function translator(hass) {
 }
 
 // Ordered, domain-qualified integration keys. Attribute sources use the HA display unit.
+const ESTIMATED_CHARGING = "binary_sensor:dhw_charging";
 const SOURCES = {
   supply:["sensor:heat_pump_flow_temperature"], returnTemp:["sensor:heat_pump_return_temperature"],
   wpTarget:["sensor:heat_pump_flow_setpoint"], outside:["sensor:outside_temperature"],
@@ -556,7 +572,7 @@ const SOURCES = {
   waterTarget:["number:dhw_comfort_temperature","water_heater:domestic_hot_water:temperature"],
   run:["binary_sensor:heat_pump_running"], controller:["sensor:heat_pump_controller_status"],
   heat:["binary_sensor:zone_{z}_heating_active","climate:zone_{z}_thermostat:hvac_action"],
-  request:["binary_sensor:zone_{z}_heat_request"], q3:["binary_sensor:dhw_output_active"],
+  request:["binary_sensor:zone_{z}_heat_request"], q3:["binary_sensor:dhw_output_active",ESTIMATED_CHARGING],
   cool:["binary_sensor:zone_{z}_cooling_active","climate:zone_{z}_thermostat:hvac_action"],
   mode:["sensor:heat_pump_mode"], online:["binary_sensor:gateway_online"], freshness:[],
   updated:["sensor:last_successful_update"], refresh:["button:refresh"],
@@ -642,7 +658,15 @@ function resolveSources(rows, config, zone) {
     const row=indexed.get(key);
     if(row) result[role]={id:row.entity_id};
   }
+  if (result.q3 && result.q3.id === indexed.get(ESTIMATED_CHARGING)?.entity_id) result.q3.estimated = true;
   return result;
+}
+function usesChargingEstimate(hass, binding) {
+  if (!binding) return false;
+  // An explicit override can point to an ELCO estimate on another device.
+  const entry = hass.entities?.[binding.id];
+  return binding.estimated === true || (binding.id.startsWith("binary_sensor.") &&
+    entry?.platform === "elco_aerotop" && entry.translation_key === "dhw_charging");
 }
 function hasReadingSource(hass, binding) {
   if (!binding?.checkLegacyPlaceholder) return Boolean(binding);
@@ -981,7 +1005,8 @@ class ElcoHeatPumpCard extends DeviceView {
     const unit=hass.config?.unit_system?.temperature==="°F"?"°F":"°C";
     const now=Date.now();
     const signals=operation(hass,src,cfg,now);
-    const snapshot=[cfg,src,lang,hass.locale,unit,notice,signals.stop,hass.themes?.darkMode,this._refreshing,hass.connection?.connected,
+    const estimated = usesChargingEstimate(hass, src.q3);
+    const snapshot=[cfg,src,lang,hass.locale,unit,notice,signals.stop,estimated,hass.themes?.darkMode,this._refreshing,hass.connection?.connected,
       ...Object.values(src).map(binding=>hass.states[binding.id])];
     if(this._snapshot && snapshot.every((v,i)=>this._snapshot[i]===v) && snapshot.length===this._snapshot.length)return;
     this._snapshot=snapshot;
@@ -1004,7 +1029,7 @@ class ElcoHeatPumpCard extends DeviceView {
       running!==null?t(running?"running":"idle"):raw || t("unknown");
     const values={
       pump,heat:stop?t(stop):heat===true?t("active"):request===true?t("demand"):heat===false&&request===false?t("ready"):t("unknown"),
-      tank:stop?t(stop):t(q3===true?"qOn":q3===false?"qOff":"qUnknown"),
+      tank:stop?t(stop):t((estimated?"charging":"q") + (q3===true?"On":q3===false?"Off":"Unknown")),
       supply:temp("supply"),returnTemp:temp("returnTemp"),water:temp("water"),circuit:temp("circuit"),outside:temp("outside"),
       delta:f==null||r==null?t("na"):fmt.format((f-r)*(unit==="°F"?1.8:1))+(unit==="°F"?" °F":" K"),
       maintenanceSummary:t(maintenance.summary),
@@ -1101,7 +1126,7 @@ class ElcoHeatPumpCard extends DeviceView {
       el.classList.toggle("active",!stop && ({pump:!special&&running,heat:!special&&heat,tank:q3})[key]===true);
       el.classList.toggle("waiting",key==="heat" && !stop && !special && !heat && request===true);
     }
-    this.board.querySelector("svg.scheme").setAttribute("aria-label",t("flowHint"));
+    this.board.querySelector("svg.scheme").setAttribute("aria-label",t(estimated?"estimatedFlowHint":"flowHint"));
     this.board.querySelector("svg.scheme").setAttribute("role","img");
     this.board.querySelector("svg.scheme").removeAttribute("aria-hidden");
     this.board.querySelector("svg.scheme").style.pointerEvents="none";
@@ -1159,7 +1184,8 @@ class ElcoHeatPumpEditor extends DeviceView {
     const hass=this._hass,cfg=this._config,t=translator(hass),device=this._sourceDevice;
     const choices=this._zones.includes(this._zone)?this._zones:[...this._zones,this._zone].sort((a,b)=>a-b);
     const language=profileLanguage(hass);
-    const structure=JSON.stringify([language,choices,Boolean(cfg.entities?.freshness)]);
+    const estimated=usesChargingEstimate(hass,this._sources.q3);
+    const structure=JSON.stringify([language,choices,Boolean(cfg.entities?.freshness),estimated]);
     this.form.hass=hass;
     if(this._structure!==structure){
       const options=(name,keys)=>({...selectField(name,keys.map(value=>({value,label:t(value)}))),required:true});
@@ -1183,7 +1209,7 @@ class ElcoHeatPumpEditor extends DeviceView {
         panel("readings","mdi:thermometer-lines",sources(MEASUREMENTS)),
         panel("activity","mdi:pulse",activity),
       ];
-      this.form.computeLabel=field=>field.name==="device_id"?t("sourceDevice"):t(field.name);
+      this.form.computeLabel=field=>field.name==="device_id"?t("sourceDevice"):t(field.name==="q3" && estimated?"estimatedSource":field.name);
     }
     const data={...Object.fromEntries(Object.keys(OPTIONS).map(k=>[k,cfg[k]])),...cfg.entities,
       device_id:device,zone:String(this._zone),stale_minutes:cfg.stale_minutes??150};

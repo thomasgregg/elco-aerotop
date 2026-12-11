@@ -350,6 +350,8 @@ batch completes and never pairs a fresh setpoint with a stale flow; between batc
 holds the last sound pairing, and the first value after enabling appears with the next
 completed batch.
 
+When enabled, this sensor can also supply the Flow card’s hot-water status and expected tank route. The card prefers the controller’s Q3 output when available in the entity registry and labels the temperature-derived status as estimated. See the [Flow card guide](flow-card.md).
+
 To check the estimate on your installation, record the polling interval and choose a
 continuous stretch of tank-temperature history. First mark each sustained rise in tank
 temperature (the initial evaluation used a rise of at least 2 K). Then compare those

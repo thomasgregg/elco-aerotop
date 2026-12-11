@@ -48,26 +48,28 @@ Read the coil inside each symbol first. It shows what that part of the system re
 |---|---|
 | Orange supply and turquoise return | Inside each highlighted coil, orange blends smoothly into turquoise from inlet to outlet. The gradient illustrates supply and return. It uses the same colors across themes, regardless of the measured temperature. On an identified route, the external supply and return pipes each take their respective color. The pump’s supply and return labels retain their color cues even when idle. |
 | Colored coil inside the house | The selected heating circuit reports active. It can remain active while the heat pump is idle. |
-| Colored coil inside the tank | The controller has switched on its domestic hot-water output (Q3). This indicates a command to the actuator. Actual valve position, water flow and heat transfer into the tank are not verified. |
+| Colored coil inside the tank | The controller has switched on its hot-water output (Q3), or the selected charging estimate is on. The subtitle identifies the source. Neither signal confirms the physical valve position or water flow. |
 | Gray connecting pipes | The card has no single expected route to draw, or route display is disabled. Gray alone does not establish that water has stopped moving. |
 | Spinning fan or rising highlight | The controller reports compressor operation, or the heat-pump running signal is on. **Ground heat** shows a soft highlight rising along three fixed curves below a level ground line. Both symbols use the same operating signal. |
 
 With current, consistent readings, normal heating operation and **Show expected water path** enabled, the full diagram behaves as follows.
 
-| Heat pump | Heating circuit active | Q3 output | Colored coils | Connecting pipes and arrows |
+| Heat pump | Heating circuit active | Hot-water signal | Colored coils | Connecting pipes and arrows |
 |---|---|---|---|---|
 | Running | Yes | Off | House | Supply to house and return to pump |
 | Running | No | On | Tank | Supply to tank and return to pump |
 | Running | Yes | On | House and tank | Gray. The two signals do not identify how flow is divided. |
 | Running | No | Off | Neither | Gray. Neither destination is indicated. |
 | Idle | Yes | Off | House | Gray. The circuit still reports active. |
-| Idle | No | On | Tank | Gray. Q3 still reports an actuator command. |
+| Idle | No | On | Tank | Gray. The tank signal alone does not establish pump operation. |
 
 **Pump status.** **Compressor on** means the controller explicitly reports compressor operation. **Running** means the running signal is on. **Idle** can come from a controller reporting standby or no request, or from the running signal being off. When neither source establishes operation, the card displays the available controller text or **Unknown**.
 
 **Circuit and tank status.** The circuit reads **Active** when its activity signal is on. **Demand** means there is a heat request without confirmed circuit activity. **Standby** requires both activity and demand to be off. Other unresolved combinations read **Unknown**. The tank shows **Output on (Q3)**, **Output off (Q3)** or **Output unknown (Q3)** according to the controller’s output command. An unavailable temperature reads **N/A**.
 
-**Special or missing signals.** Cooling, defrost and fault suppress the expected heating route and the house-coil highlight. Q3 can still highlight the tank coil. Either heat pump symbol can animate during cooling or defrost if operation is reported. The symbol is still when the pump is idle or reports a fault. Conflicting compressor and running signals produce **Unknown** in normal operation. An unrecognized controller state or operating mode, or an unknown destination signal, also suppresses the route.
+**Galevo EM20 charging estimate.** To use it, enable **Estimated DHW charging** on the ELCO device in Home Assistant. The card automatically selects it when the device has no enabled Q3 entity. The tank reads **Charging (estimated)**, **Idle (estimated)** or **Unknown (estimated)**. The source also appears under **Operating status sources** in the editor. An explicit selection takes priority. Clearing it restores automatic matching. If the selected source temporarily goes unavailable, the card keeps that source, shows its unknown status and clears the connecting pipes. The weekly Comfort/Reduced period does not indicate charging.
+
+**Special or missing signals.** Cooling, defrost and fault suppress the expected heating route and the house-coil highlight. The hot-water signal can still highlight the tank coil. Either heat pump symbol can animate during cooling or defrost if operation is reported. The symbol is still when the pump is idle or reports a fault. Conflicting compressor and running signals produce **Unknown** in normal operation. An unrecognized controller state or operating mode, or an unknown destination signal, also suppresses the route.
 
 **Offline or stale data.** A disconnected Home Assistant client or an explicitly offline gateway changes the status labels to **Offline**. If a freshness source is configured, an invalid timestamp or one older than the configured maximum (150 minutes by default) gives **Stale**. Both states clear the coils and routes and stop the symbol animation. Disabling animations or enabling reduced motion freezes movement while preserving the operating colors.
 

@@ -2,6 +2,11 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.13
+
+- The Flow card can show Galevo EM20 hot-water charging on the existing tank diagram. Enable **Estimated DHW charging** on the device to use it automatically. The tank subtitle and editor identify the estimate in English, German and French.
+- Manual source selections take priority, followed by the controller’s Q3 output and then the enabled estimate. A temporary outage shows the selected source as unknown and clears the connecting pipes.
+
 ## 0.5.12
 
 - Add **Estimated DHW charging** as an opt-in binary sensor for Galevo gateways with EM20. It compares a fresh heat-pump supply reading with the heating-circuit target and turns on at a difference of 11 K or more.
