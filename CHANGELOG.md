@@ -2,6 +2,11 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.12
+
+- Add **Estimated DHW charging** as an opt-in binary sensor for Galevo gateways with EM20. It compares a fresh heat-pump supply reading with the heating-circuit target and turns on at a difference of 11 K or more.
+- Document how to validate the estimate using tank-temperature history and how the polling interval affects detection of short reheats.
+
 ## 0.5.11
 
 - Add **Domestic hot water scheduled period** for Galevo gateways. In Time Based mode it shows **Comfort** or **Reduced** from the weekly program, including during a manual boost.
