@@ -18,7 +18,7 @@ async function run(){
   const doc=frame.contentDocument, card=doc.createElement("elco-heat-pump-card");
   doc.body.append(card);
   const samples={heat_pump_flow_temperature:42.1,heat_pump_return_temperature:34.3,heat_pump_flow_setpoint:37.5,
-    zone_1_heating_flow_temperature:42,zone_1_desired_temperature:23,outside_temperature:-6.1,dhw_current_temperature:48.8,
+    heating_circuit_flow_temperature:42,zone_1_desired_temperature:23,outside_temperature:-6.1,dhw_current_temperature:48.8,
     heat_pump_running:"on",zone_1_heating_active:"on",dhw_output_active:"off",dhw_charging:"on",last_successful_update:new Date().toISOString(),
     zone_1_thermostat:"auto",domestic_hot_water:"auto",refresh:"unknown",
     maintenance_code_1:"0:No maintenance required",maintenance_priority_1:0,maintenance_code_2:"0",maintenance_priority_2:0};

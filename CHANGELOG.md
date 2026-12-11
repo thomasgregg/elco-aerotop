@@ -2,6 +2,14 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.14
+
+- Holiday edits and cancellations use the period shown in Home Assistant. The integration rejects ambiguous slots and verifies cancellation against a complete response. The holiday operating-level select recognizes English, German and French controller labels.
+- Failed or absent temperature probes stop reporting placeholder zeroes. A valid 0 °C reading is preserved. Circuit pressure switches between available sources automatically.
+- BSB polling rejects incomplete multi-zone responses. After a gateway outage, heat-pump status and hot-water output wait for fresh readings. Control requests respect the gateway’s retry delay.
+- The Flow card uses measured supply temperature for the primary heating circuit, recognizes gateway IDs containing underscores, and can display a read-only tank target. A measured supply sensor for another circuit can be selected in the card editor.
+- Diagnostics redact the gateway identifier returned in the vendor’s `gw` field.
+
 ## 0.5.13
 
 - The Flow card can show Galevo EM20 hot-water charging on the existing tank diagram. Enable **Estimated DHW charging** on the device to use it automatically. The tank subtitle and editor identify the estimate in English, German and French.

@@ -78,9 +78,11 @@ from .const import (
 )
 from .control_mapping import ZONE_MODE_AUTOMATIC
 from .gateway import normalize_gateway_id, plant_gateway_ids
+from .holiday import current_holiday_slot
 from .models import (
     GALEVO_DHW_MODE_TO_RAW,
     GALEVO_ZONE_MODE_TO_RAW,
+    BsbHoliday,
     ElcoData,
     NumericVariable,
     PlantState,
@@ -1522,10 +1524,15 @@ class ElcoApiClient:
             data = payload.get("data") or {}
             if not isinstance(data, dict):
                 raise ElcoResponseError("GetData returned invalid data")
-            if isinstance(data.get("plantData"), dict):
-                plant_raw = data["plantData"]
-            if isinstance(data.get("zoneData"), dict):
-                zones[zone_number] = ZoneState.parse(zone_number, data["zoneData"])
+            if index == 0:
+                plant = data.get("plantData")
+                if not isinstance(plant, dict) or not plant:
+                    raise ElcoResponseError("GetData did not return plant data")
+                plant_raw = plant
+            zone = data.get("zoneData")
+            if not isinstance(zone, dict) or not zone:
+                raise ElcoResponseError(f"GetData did not return data for zone {zone_number}")
+            zones[zone_number] = ZoneState.parse(zone_number, zone)
 
         if plant_raw is None:
             raise ElcoResponseError("GetData did not return plant data")
@@ -1712,16 +1719,15 @@ class ElcoApiClient:
         holidays = zone_data.get("holidays")
         if not isinstance(holidays, list):
             raise ValueError("Holiday periods are unavailable")
-        current = self._current_raw_holiday(holidays)
+        current = current_holiday_slot(holidays)
         final_at = datetime.combine(ends_on, time.min, tzinfo=starts_at.tzinfo)
         if current is None:
-            if any(
-                isinstance(holiday, dict)
-                and holiday.get("deleted") is not True
-                and holiday.get("osv") is True
-                for holiday in holidays
-            ):
-                raise ValueError("Inactive holiday-slot reuse has not been verified")
+            for raw in holidays:
+                slot = BsbHoliday.parse(raw)
+                if slot is None or slot.index == len(holidays):
+                    raise ValueError("Holiday slot identity is unavailable or ambiguous")
+                if not slot.deleted and slot.out_of_service:
+                    raise ValueError("Inactive holiday-slot reuse has not been verified")
             holidays.append(
                 {
                     "index": len(holidays),
@@ -1757,7 +1763,7 @@ class ElcoApiClient:
         holidays = zone_data.get("holidays")
         if not isinstance(holidays, list):
             raise ValueError("Holiday periods are unavailable")
-        current = self._current_raw_holiday(holidays)
+        current = current_holiday_slot(holidays)
         if current is None:
             raise ValueError("No current holiday to cancel")
         current["deleted"] = True
@@ -1775,20 +1781,6 @@ class ElcoApiClient:
         zone_data.setdefault("gatewayId", self.gateway_id)
         zone_data["zone"] = zone.number
         return plant_data, zone_data
-
-    @staticmethod
-    def _current_raw_holiday(holidays: list[Any]) -> dict[str, Any] | None:
-        """Return the first usable raw period, matching the Remocon page model."""
-        return next(
-            (
-                holiday
-                for holiday in holidays
-                if isinstance(holiday, dict)
-                and holiday.get("deleted") is not True
-                and holiday.get("osv") is not True
-            ),
-            None,
-        )
 
     async def _post_set_data(
         self,

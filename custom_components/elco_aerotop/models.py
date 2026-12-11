@@ -33,6 +33,12 @@ def parse_number(value: Any) -> float | None:
         return None
 
 
+def _probe_temperature(value: Any, present: Any, error: Any) -> float | None:
+    if _boolean(present) is False or _boolean(error) is True:
+        return None
+    return parse_number(value)
+
+
 def _boolean(value: Any) -> bool | None:
     if isinstance(value, bool):
         return value
@@ -502,6 +508,10 @@ class BsbHoliday:
     deleted: bool = False
     out_of_service: bool = False
 
+    @property
+    def active(self) -> bool:
+        return not self.deleted and not self.out_of_service
+
     @classmethod
     def parse(cls, raw: Any) -> BsbHoliday | None:
         """Parse current Remocon and older API holiday field names."""
@@ -519,6 +529,8 @@ class BsbHoliday:
         if start is None or end is None or end < start:
             return None
         parsed_index = parse_number(raw.get("index"))
+        if raw.get("index") is not None and (parsed_index is None or not parsed_index.is_integer()):
+            return None
         return cls(
             index=int(parsed_index) if parsed_index is not None else None,
             start=start,
@@ -609,11 +621,19 @@ class PlantState:
     def parse(cls, raw: dict[str, Any]) -> PlantState:
         return cls(
             raw=raw,
-            outside_temperature=parse_number(_first(raw, "outsideTemp", "outTemp")),
+            outside_temperature=_probe_temperature(
+                _first(raw, "outsideTemp", "outTemp"),
+                raw.get("hasOutsideTempProbe"),
+                raw.get("outsideTempError"),
+            ),
             heat_pump_on=_boolean(_first(raw, "heatPumpOn", "hpOn")),
             flame_on=_boolean(_first(raw, "flameSensor", "flame")),
             dhw_enabled=_boolean(raw.get("dhwEnabled")),
-            dhw_current_temperature=parse_number(_first(raw, "dhwStorageTemp", "dhwTemp")),
+            dhw_current_temperature=_probe_temperature(
+                _first(raw, "dhwStorageTemp", "dhwTemp"),
+                raw.get("hasDhwStorageProbe"),
+                raw.get("dhwStorageTempError"),
+            ),
             outside_temperature_error=_boolean(raw.get("outsideTempError")),
             dhw_temperature_error=_boolean(raw.get("dhwStorageTempError")),
             has_outside_temperature_probe=_boolean(raw.get("hasOutsideTempProbe")),
@@ -739,7 +759,9 @@ class ZoneState:
             heating_holiday_temperature=parse_number(raw.get("chHolidayTemp")),
             cooling_holiday_temperature=parse_number(raw.get("coolHolidayTemp")),
             desired_temperature=parse_number(raw.get("desiredRoomTemp")),
-            room_temperature=parse_number(raw.get("roomTemp")),
+            room_temperature=_probe_temperature(
+                raw.get("roomTemp"), raw.get("hasRoomSensor"), raw.get("roomTempError")
+            ),
             room_temperature_error=_boolean(raw.get("roomTempError")),
             has_room_sensor=_boolean(raw.get("hasRoomSensor")),
             use_reduced_operation_mode_on_holiday=_boolean(
@@ -785,13 +807,14 @@ class ZoneState:
             raw.get("econ"), _galevo_item(items, "ZoneEconomyTemp", number)
         )
         has_room_sensor = _boolean((feature_zone or {}).get("roomSens"))
+        measured = _galevo_item(items, "ZoneMeasuredTemp", number)
         room_temperature = (
             parse_number(raw.get("room"))
             if parse_number(raw.get("room")) not in (None, 0.0)
-            else _galevo_value(_galevo_item(items, "ZoneMeasuredTemp", number))
+            else _galevo_value(measured)
         )
-        if has_room_sensor is False:
-            # Galevo reports 0 °C for zones without a room probe.
+        if has_room_sensor is False or _galevo_error(measured) is True:
+            # A zone snapshot can retain a number after a room probe fails.
             room_temperature = None
         plant_mode = _galevo_value(_galevo_item(items, "PlantMode"))
         # PlantMode Cooling (3) and Cooling Only (4) select the cooling targets.
@@ -818,7 +841,7 @@ class ZoneState:
             if raw.get("desired") is not None
             else _galevo_value(_galevo_item(items, "ZoneDesiredTemp", number)),
             room_temperature=room_temperature,
-            room_temperature_error=_galevo_error(_galevo_item(items, "ZoneMeasuredTemp", number)),
+            room_temperature_error=_galevo_error(measured),
             has_room_sensor=has_room_sensor,
             use_reduced_operation_mode_on_holiday=None,
             heating_active=_boolean(raw.get("heat")),

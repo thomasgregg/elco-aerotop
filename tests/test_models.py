@@ -336,3 +336,14 @@ def test_energy_history_addresses_match_verified_controller_families() -> None:
         for address in addresses
     }
     assert len(energy_addresses) == 80
+
+
+def test_room_probe_fault_masks_retained_galevo_zone_temperature():
+    point = {"value": 20}
+    items = {"ZoneMeasuredTemp:1": point}
+    raw = {"room": 21}
+    assert ZoneState.from_galevo(1, raw, items).room_temperature == 21
+    point["error"] = True
+    assert ZoneState.from_galevo(1, raw, items).room_temperature is None
+    point["error"] = False
+    assert ZoneState.from_galevo(1, raw, items).room_temperature == 21

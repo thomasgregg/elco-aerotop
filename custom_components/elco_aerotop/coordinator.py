@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Coroutine
-from contextlib import suppress
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
+from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -49,7 +49,7 @@ from .const import (
     SYSTEM_TYPE_GALEVO,
 )
 from .control_mapping import ZONE_MODE_AUTOMATIC
-from .holiday import current_holiday
+from .holiday import current_holiday, slot_index_count
 from .metering import GalevoAnnualMetering, galevo_annual_metering
 from .models import (
     ElcoData,
@@ -1030,8 +1030,14 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
 
             if self.unloading:
                 raise UpdateFailed("The integration is unloading")
-            if self._hp_status_items and not self.last_update_success:
+            if not self.last_update_success:
+                if self._hp_status_task is not None and not self._hp_status_task.done():
+                    self._hp_status_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await self._hp_status_task
                 self._hp_status_items = {}
+                self.heat_pump_controller_status = None
+                self.dhw_output_active = None
             updated_data = self._core_snapshot(data, system_items or {}, status, system_type)
             self._record_snapshot(updated_data)
             if (
@@ -1082,12 +1088,26 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         except ElcoApiError as err:
             raise UpdateFailed(str(err)) from err
 
-    async def _async_fresh_data(self, zone_numbers: list[int] | None = None) -> ElcoData:
-        """Read uncached state for the requested zones."""
+    @asynccontextmanager
+    async def _command_gateway_access(self) -> AsyncGenerator[None, None]:
+        """Serialize commands and share server-requested delays across operations."""
+        async with self._gateway_lock:
+            self._check_command_allowed()
+            try:
+                yield
+            except ElcoApiError as err:
+                self._record_response_backoff(err)
+                raise
+
+    def _check_command_allowed(self) -> None:
         if self.unloading:
             raise ElcoResponseError("The integration is unloading")
         if remaining := self._gateway_backoff():
             raise ElcoResponseError("Remocon requested a polling delay", retry_after=remaining)
+
+    async def _async_fresh_data(self, zone_numbers: list[int] | None = None) -> ElcoData:
+        """Read uncached state for the requested zones."""
+        self._check_command_allowed()
         if self._zone_numbers is None:
             self._zone_numbers = await self.api.async_get_zone_numbers()
         requested_zones = zone_numbers or self._zone_numbers
@@ -1172,17 +1192,24 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         zone_number: int,
         ends_on: date,
         target_index: int | None,
+        target_start: date,
     ) -> bool:
         """Return whether a fresh read confirms the requested current holiday."""
         zone = data.zones.get(zone_number)
         if zone is None or zone.mode.value != ZONE_MODE_AUTOMATIC:
             return False
-        return any(
-            holiday.end == ends_on
-            and (target_index is None or holiday.index == target_index)
-            and not holiday.deleted
-            and not holiday.out_of_service
-            for holiday in zone.holidays
+        holiday = current_holiday(zone)
+        return (
+            holiday is not None
+            and holiday.start == target_start
+            and holiday.end == ends_on
+            and (
+                target_index is None
+                or (
+                    holiday.index == target_index
+                    and slot_index_count(zone.raw["holidays"], target_index) == 1
+                )
+            )
         )
 
     @staticmethod
@@ -1195,17 +1222,25 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
     ) -> bool:
         """Return whether a fresh read confirms that the targeted holiday is inactive."""
         zone = data.zones.get(zone_number)
-        if zone is None:
+        if zone is None or not isinstance(slots := zone.raw.get("holidays"), list):
             return False
-        for holiday in zone.holidays:
-            same_period = (
+        if target_index is not None and slot_index_count(slots, target_index) > 1:
+            return False
+        matches = [
+            holiday
+            for holiday in zone.holidays
+            if (
                 holiday.index == target_index
                 if target_index is not None
-                else holiday.start == target_start and holiday.end == target_end
+                else (holiday.start, holiday.end) == (target_start, target_end)
             )
-            if same_period:
-                return holiday.deleted or holiday.out_of_service
-        return True
+        ]
+        if matches:
+            return len(matches) == 1 and not matches[0].active
+        # A dropped or truncated slot cannot confirm that the period disappeared.
+        return len(slots) == len(zone.holidays) and (
+            target_index is None or all(holiday.index is not None for holiday in zone.holidays)
+        )
 
     async def _async_write_with_reconciliation(
         self,
@@ -1229,7 +1264,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 description,
                 err,
             )
-            if isinstance(err, ElcoResponseError) and err.retry_after is not None:
+            if self._gateway_backoff():
                 raise HomeAssistantError(
                     f"{description} may have been applied, but Remocon requested a delay before "
                     "another request; check the controller or official application"
@@ -1282,7 +1317,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         async with self._command_lock:
             try:
                 await self._async_cancel_deferred_discovery()
-                async with self._gateway_lock:
+                async with self._command_gateway_access():
                     before = await self.api.async_get_bsb_points(read_addresses, command=True)
                     value = resolve_value(before)
                     point = before.get(address)
@@ -1293,9 +1328,10 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     try:
                         await self.api.async_write_bsb_point(point, value)
                     except (ElcoConnectionError, ElcoResponseError) as err:
+                        self._record_response_backoff(err)
                         if not self._is_ambiguous_write_error(err):
                             raise
-                        if isinstance(err, ElcoResponseError) and err.retry_after is not None:
+                        if self._gateway_backoff():
                             raise HomeAssistantError(
                                 f"{description} may have been applied, but Remocon requested a "
                                 "delay before verification; check the controller or official "
@@ -1306,6 +1342,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     try:
                         after = await self.api.async_get_bsb_points(read_addresses, command=True)
                     except ElcoApiError as err:
+                        self._record_response_backoff(err)
                         raise HomeAssistantError(
                             f"{description} may have been applied, but its result could not be "
                             "verified; check the controller or official application"
@@ -1375,7 +1412,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         async with self._command_lock:
             try:
                 await self._async_cancel_deferred_discovery()
-                async with self._gateway_lock:
+                async with self._command_gateway_access():
                     fresh = await self._async_fresh_data([zone_number])
                     zone = fresh.zones[zone_number]
                     cooling = kind.startswith("cooling_")
@@ -1451,7 +1488,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         async with self._command_lock:
             try:
                 await self._async_cancel_deferred_discovery()
-                async with self._gateway_lock:
+                async with self._command_gateway_access():
                     fresh = await self._async_fresh_plant_data()
                     plant = fresh.plant
                     new_comfort = (
@@ -1602,7 +1639,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         async with self._command_lock:
             try:
                 await self._async_cancel_deferred_discovery()
-                async with self._gateway_lock:
+                async with self._command_gateway_access():
                     fresh = await self._async_fresh_data()
                     observed, failure = await self._async_galevo_write_and_read(
                         write=lambda: write(fresh),
@@ -1619,7 +1656,6 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     self.config_entry.async_start_reauth(self.hass)
                 raise HomeAssistantError("Remocon authentication failed") from err
             except ElcoApiError as err:
-                self._record_response_backoff(err)
                 raise HomeAssistantError(str(err)) from err
 
     async def async_set_plant_mode(self, mode: int) -> None:
@@ -1778,7 +1814,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         async with self._command_lock:
             try:
                 await self._async_cancel_deferred_discovery()
-                async with self._gateway_lock:
+                async with self._command_gateway_access():
                     fresh = await self._async_fresh_data([zone_number])
                     zone = fresh.zones[zone_number]
                     write_failure = await self._async_write_with_reconciliation(
@@ -1825,7 +1861,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         async with self._command_lock:
             try:
                 await self._async_cancel_deferred_discovery()
-                async with self._gateway_lock:
+                async with self._command_gateway_access():
                     fresh = await self._async_fresh_data([zone_number])
                     zone = fresh.zones[zone_number]
                     current = current_holiday(zone)
@@ -1846,6 +1882,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                             zone_number,
                             ends_on,
                             target_index,
+                            current.start if current is not None else starts_at.date(),
                         ),
                         description=f"Heating zone {zone_number} holiday change",
                     )
@@ -1866,7 +1903,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         async with self._command_lock:
             try:
                 await self._async_cancel_deferred_discovery()
-                async with self._gateway_lock:
+                async with self._command_gateway_access():
                     fresh = await self._async_fresh_data([zone_number])
                     zone = fresh.zones[zone_number]
                     holiday = current_holiday(zone)

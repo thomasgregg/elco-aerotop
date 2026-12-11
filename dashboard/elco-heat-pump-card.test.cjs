@@ -149,7 +149,7 @@ test("renamed entities, zone isolation, optional overrides and controller family
   ];
   const rows=keys.map(([entity_id,key])=>({entity_id,unique_id:"example-gateway_"+key}));
   const second=api.resolveSources(rows,{},2);
-  assert.equal(second.outside.id,"sensor.renamed");assert.equal(second.circuit.id,"sensor.another_loop");
+  assert.equal(second.outside.id,"sensor.renamed");assert.equal(second.circuit,undefined);
   assert.equal(second.hkTarget,undefined);assert.equal(second.heat.attr,"hvac_action");
   assert.equal(second.roomTarget.attr,"temperature");assert.equal(second.water.attr,"current_temperature");
   assert.equal(second.thermostat.id,"climate.second");
@@ -536,4 +536,28 @@ test("Automatic follows the active HA mode; fixed schemes and existing settings 
       assert.equal(api.resolvedPalette(card._config.palette,darkMode),expected==="automatic"?(darkMode?"dark":"light"):expected);
     }
   }
+});
+
+
+test("underscored gateway resolves the measured primary circuit and read-only tank target", () => {
+  const row = (entity_id, key) => ({entity_id, unique_id:"PLANT_ZONE_88_" + key});
+  const rows = [
+    row("sensor.configured", "zone_1_heating_flow_temperature"),
+    row("sensor.pipe", "heating_circuit_flow_temperature"),
+    row("sensor.tank_target", "dhw_target_temperature"),
+    row("climate.renamed", "zone_2_thermostat"),
+  ];
+  const first = api.resolveSources(rows, {}, 1);
+  assert.equal(first.circuit?.id, "sensor.pipe");
+  assert.equal(first.waterTarget?.id, "sensor.tank_target");
+  const controls = [row("number.comfort", "dhw_comfort_temperature"), row("water_heater.dhw", "domestic_hot_water")];
+  assert.equal(api.resolveSources([...rows, ...controls], {}, 1).waterTarget.id, "sensor.tank_target");
+  assert.equal(api.resolveSources(controls, {}, 1).waterTarget.id, "number.comfort");
+  assert.equal(api.resolveSources(controls.slice(1), {}, 1).waterTarget.attr, "temperature");
+  assert.equal(api.resolveSources(rows, {entities:{waterTarget:"sensor.manual_target"}}, 1).waterTarget.id, "sensor.manual_target");
+  assert.equal(api.resolveSources(rows.slice(0, 1), {}, 1).circuit, undefined);
+  const second = api.resolveSources(rows, {}, 2);
+  assert.equal(second.thermostat?.id, "climate.renamed");
+  assert.equal(second.circuit, undefined);
+  assert.equal(api.resolveSources(rows, {entities:{circuit:"sensor.manual"}}, 2).circuit.id, "sensor.manual");
 });

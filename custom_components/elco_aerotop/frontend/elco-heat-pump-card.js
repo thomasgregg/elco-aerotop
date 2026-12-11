@@ -250,7 +250,7 @@ const CARD_MESSAGES = {
     wpTarget: "Target",
     hkTarget: "Supply target",
     roomTarget: "Room target",
-    waterTarget: "Comfort target",
+    waterTarget: "Tank target",
     comfort: "Comfort",
     reduced: "Reduced",
     automaticMode: "Automatic",
@@ -366,7 +366,7 @@ const CARD_MESSAGES = {
     wpTarget: "WP-Soll",
     hkTarget: "Vorlauf-Soll",
     roomTarget: "Raum-Soll",
-    waterTarget: "Komfort-Soll",
+    waterTarget: "Speicher-Soll",
     comfort: "Komfort",
     reduced: "Reduziert",
     automaticMode: "Automatik",
@@ -482,7 +482,7 @@ const CARD_MESSAGES = {
     wpTarget: "Consigne",
     hkTarget: "Cons. départ",
     roomTarget: "Cons. amb.",
-    waterTarget: "Cons. confort",
+    waterTarget: "Cons. ballon",
     comfort: "Confort",
     reduced: "Réduit",
     automaticMode: "Auto",
@@ -565,11 +565,11 @@ const ESTIMATED_CHARGING = "binary_sensor:dhw_charging";
 const SOURCES = {
   supply:["sensor:heat_pump_flow_temperature"], returnTemp:["sensor:heat_pump_return_temperature"],
   wpTarget:["sensor:heat_pump_flow_setpoint"], outside:["sensor:outside_temperature"],
-  circuit:["sensor:zone_{z}_heating_flow_temperature","sensor:heating_circuit_flow_temperature"],
+  circuit:["sensor:heating_circuit_flow_temperature"],
   hkTarget:["sensor:heating_circuit_flow_setpoint_temperature"],
   roomTarget:["sensor:zone_{z}_desired_temperature","climate:zone_{z}_thermostat:temperature"],
   water:["sensor:dhw_current_temperature","water_heater:domestic_hot_water:current_temperature"],
-  waterTarget:["number:dhw_comfort_temperature","water_heater:domestic_hot_water:temperature"],
+  waterTarget:["sensor:dhw_target_temperature","number:dhw_comfort_temperature","water_heater:domestic_hot_water:temperature"],
   run:["binary_sensor:heat_pump_running"], controller:["sensor:heat_pump_controller_status"],
   heat:["binary_sensor:zone_{z}_heating_active","climate:zone_{z}_thermostat:hvac_action"],
   request:["binary_sensor:zone_{z}_heat_request"], q3:["binary_sensor:dhw_output_active",ESTIMATED_CHARGING],
@@ -629,7 +629,9 @@ function resolveSources(rows, config, zone) {
   for (const row of rows) {
     if (!row.unique_id) continue;
     const domain = row.entity_id.split(".")[0];
-    const split = row.unique_id.indexOf("_");
+    // Gateway identifiers are normalized to uppercase. Entity keys start in lowercase.
+    const split = row.unique_id.search(/_(?=[a-z])/);
+    if (split < 0) continue;
     const key = row.unique_id.slice(split+1);
     indexed.set(domain+":"+key,row);
   }

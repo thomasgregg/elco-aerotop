@@ -15,6 +15,7 @@ SENSITIVE_KEYS = {
     "firstname",
     "gateway",
     "gatewayid",
+    "gw",
     "gwid",
     "latitude",
     "location",

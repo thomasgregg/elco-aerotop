@@ -102,6 +102,34 @@ def bsb_point_number(point: Any) -> float | None:
         return None
 
 
+def holiday_level_option(label: Any) -> str | None:
+    """Map the controller's localized line 648 labels to stable select options."""
+    if not isinstance(label, str):
+        return None
+    normalized = " ".join(label.casefold().split())
+    if normalized in {
+        "reduced",
+        "reduced operation",
+        "reduziert",
+        "reduzierter betrieb",
+        "réduit",
+        "régime réduit",
+        "mode réduit",
+    }:
+        return "Reduced"
+    if normalized in {
+        "frost protection",
+        "frostschutz",
+        "schutzbetrieb",
+        "hors gel",
+        "protection hors gel",
+        "protection antigel",
+        "antigel",
+    }:
+        return "Frost protection"
+    return None
+
+
 def holiday_level_value(point: Any, option: str) -> int:
     """Resolve a stable Home Assistant holiday label using server enum text."""
     if option not in HOLIDAY_OPERATING_LEVEL_OPTIONS:
@@ -112,15 +140,24 @@ def holiday_level_value(point: Any, option: str) -> int:
     if not isinstance(enum_options, list):
         raise ValueError("Remocon did not return holiday operating-level options")
 
-    requested_reduced = option == "Reduced"
+    codes: set[int] = set()
+    other_codes: set[int] = set()
     for item in enum_options:
         if not isinstance(item, dict):
             continue
-        label = str(item.get("text", "")).casefold()
-        matches = (
-            "reduced" in label if requested_reduced else ("frost" in label or "protection" in label)
-        )
         value = item.get("value")
-        if matches and isinstance(value, int | float) and not isinstance(value, bool):
-            return int(value)
-    raise ValueError(f"Remocon does not offer the holiday operating level {option}")
+        matches = holiday_level_option(item.get("text")) == option
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int | float)
+            or (isinstance(value, float) and not value.is_integer())
+        ):
+            if matches:
+                raise ValueError(f"Remocon returned an invalid code for {option}")
+            continue
+        (codes if matches else other_codes).add(int(value))
+    if not codes:
+        raise ValueError(f"Remocon does not offer the holiday operating level {option}")
+    if len(codes) != 1 or codes & other_codes:
+        raise ValueError(f"Remocon returned ambiguous codes for {option}")
+    return codes.pop()
