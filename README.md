@@ -55,6 +55,8 @@ See the heat pump, heating circuit and hot-water tank in one diagram. Follow the
 
 After setting up the integration, choose **Edit dashboard → Add card → ELCO Heat Pump**. The card matches the entities for your gateway and heating circuit automatically.
 
+On **Galevo EM20**, open the ELCO device in Home Assistant and enable **Estimated DHW charging** in its entity list. This sensor is disabled by default. With automatic source selection, the card then shows **Charging (estimated)** when the sensor turns on and highlights the tank route when the heat pump is running and the heating circuit is inactive.
+
 On BSB gateways with maintenance sensors, tap **Maintenance** in the heat pump panel to see both controller messages and their priorities. Under **Edit card → Readings and maintenance**, you can show or hide **Maintenance** and **Difference ΔT** independently.
 
 The card and its editor follow your Home Assistant profile language. English, French and German are available. Other languages fall back to English.
