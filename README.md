@@ -77,7 +77,7 @@ In **Edit card → Diagram appearance → Heat pump symbol**, choose **Fan** (de
 | **Heating configuration** | Frost-protection temperature, heating-curve slope, and summer/winter limit. | Heating and cooling flow temperatures and offsets, plus automatic thermoregulation. |
 | **Quiet mode and hot-water boost** | — | Dedicated on/off switches. |
 | **Live generator readings** | Heat output, evaporator heat absorption and electrical input (kW), instantaneous COP, and water flow (L/min) when supplied. | See EM20 status and energy history below. |
-| **Generator counters (beta)** | Optional compressor and backup-heater runtime and starts, cumulative heat and input energy, and accumulated performance factor when the gateway supplies them. | See EM20 status and energy history below. |
+| **Generator counters** | Optional compressor and backup-heater runtime in hours and start counts, cumulative heat and input energy, and accumulated performance factor when the gateway supplies them. | See EM20 status and energy history below. |
 | **Heat-pump operating status** | [Controller status (8006) and domestic hot-water output Q3 (8820)](docs/entities.md#bsb-operating-status), when supplied. Both follow the normal polling interval and manual Refresh. Home Assistant Recorder provides entity history when enabled. | With an EM20 energy manager, shows heat-pump mode (including sampled defrost), electric backup heater status, heat-pump flow and outside air temperatures, and a fallback for heating-circuit flow temperature. |
 | **Energy history** | Optional annual history for energy used and delivered, cooling, and performance factor. | Heating, hot-water, and cooling consumption for four periods, plus an estimated seasonal performance factor (SPF) for the previous calendar year when Remocon provides complete metering data. |
 | **Weekly programs** | Read-only schedule data in diagnostics. | Read-only schedule data in diagnostics. |
@@ -139,7 +139,7 @@ matching monthly data for a complete January–December period. BSB's **Yearly p
 comes from the controller and can be enabled under Diagnostics. The
 [energy-history reference](docs/entities.md#energy-history-entities) explains the calculation,
 supported periods, and availability. See [BSB generator counters and metering](docs/entities.md#bsb-generator-counters-and-metering)
-for the beta cumulative readings.
+for the optional cumulative readings.
 
 Remocon installation metadata is exposed as diagnostic entities when its JSON APIs return a
 value. This includes gateway online state, overall plant status, appliance model and serial,

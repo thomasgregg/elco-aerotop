@@ -34,9 +34,9 @@ async def test_metering_is_opt_in_and_recovers_individual_readings(hass, monkeyp
     api, _ = fake_gateway(monkeypatch)
     samples = {
         POINTS["compressor_1_runtime"]: {"valueAsString": "12,5 h"},
-        POINTS["compressor_1_starts"]: {"valueAsNumber": 0},
+        POINTS["compressor_1_starts"]: {"valueAsNumber": 7_200},
         POINTS["compressor_2_runtime"]: {"valueAsString": "--", "valueAsNumber": 0},
-        POINTS["backup_heater_runtime"]: {"valueAsNumber": 1},
+        POINTS["backup_heater_runtime"]: {"valueAsNumber": 1_620_000},
         POINTS["backup_heater_starts"]: {"valueAsNumber": 1.5},
         POINTS["cumulative_heat_delivered"]: {"valueAsString": "120,5 kWh"},
         POINTS["cumulative_energy_input"]: {"valueAsNumber": 40},
@@ -61,8 +61,8 @@ async def test_metering_is_opt_in_and_recovers_individual_readings(hass, monkeyp
 
     for key, value, unit, device_class, state_class in (
         ("compressor_1_runtime", 12.5, "h", "duration", "total_increasing"),
-        ("compressor_1_starts", 0, None, None, "total_increasing"),
-        ("backup_heater_runtime", 1, "h", "duration", "total_increasing"),
+        ("compressor_1_starts", 7_200, None, None, "total_increasing"),
+        ("backup_heater_runtime", 450, "h", "duration", "total_increasing"),
         ("cumulative_heat_delivered", 120.5, "kWh", "energy", "total_increasing"),
         ("cumulative_energy_input", 40, "kWh", "energy", "total_increasing"),
         ("accumulated_performance_factor", 3.01, None, None, "measurement"),
@@ -97,10 +97,14 @@ async def test_metering_is_opt_in_and_recovers_individual_readings(hass, monkeyp
 
     timed_out.clear()
     # A reset is a new controller reading, even after a gap.
+    samples[POINTS["compressor_1_runtime"]] = {"valueAsNumber": 46_800}
     samples[POINTS["cumulative_energy_input"]] = {"valueAsNumber": 1}
     samples[POINTS["accumulated_performance_factor"]] = {"valueAsString": "3,0"}
     await coordinator.async_refresh_deferred_discovery()
-    assert float(hass.states.get(ids["compressor_1_runtime"]).state) == 12.5
+    assert float(hass.states.get(ids["compressor_1_runtime"]).state) == 13
+    assert coordinator.data.discovery.bsb_points[POINTS["compressor_1_runtime"]] == {
+        "valueAsNumber": 46_800,
+    }
     assert float(hass.states.get(ids["cumulative_energy_input"]).state) == 1
     assert float(hass.states.get(ids["accumulated_performance_factor"]).state) == 3.0
     assert _entity_id(hass, "cumulative_energy_input") == ids["cumulative_energy_input"]

@@ -8,7 +8,7 @@ from custom_components.elco_aerotop.const import (
     BSB_LIVE_POINTS,
     BSB_METERING_GROUPS,
 )
-from custom_components.elco_aerotop.models import bsb_live_number
+from custom_components.elco_aerotop.models import bsb_live_number, bsb_runtime_hours
 
 
 @pytest.mark.parametrize(
@@ -57,6 +57,29 @@ def test_generator_addresses_are_distinct_and_read_only():
 )
 def test_metering_number_uses_the_portal_text_and_expected_unit(text, unit, expected):
     assert bsb_live_number({"valueAsString": text, "valueAsNumber": 99}, unit=unit) == expected
+
+
+@pytest.mark.parametrize(
+    ("point", "expected"),
+    [
+        ({"valueAsNumber": 0}, 0),
+        ({"valueAsNumber": 1800}, 0.5),
+        ({"valueAsNumber": 72_360_000, "valueAsString": None}, 20_100),
+        ({"valueAsString": "5400"}, 1.5),
+        ({"valueAsString": "5400 s"}, 1.5),
+        ({"valueAsString": " 12,5 H ", "valueAsNumber": 45_000}, 12.5),
+        ({"valueAsNumber": 719_996_400}, 199_999),
+        ({"valueAsNumber": 719_996_401}, None),
+        ({"valueAsString": "200000 h"}, None),
+        ({"valueAsNumber": -1}, None),
+        ({"valueAsNumber": 0, "valueAsString": "--"}, None),
+        ({"valueAsNumber": 0, "osv": True}, None),
+        ({"valueAsString": "30 min"}, None),
+        (None, None),
+    ],
+)
+def test_bsb_runtime_hours(point, expected):
+    assert bsb_runtime_hours(point) == expected
 
 
 def test_metering_groups_use_distinct_read_only_addresses():

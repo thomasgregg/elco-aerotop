@@ -58,6 +58,7 @@ from .models import (
     bsb_point_datetime,
     bsb_point_field_value,
     bsb_point_value,
+    bsb_runtime_hours,
     galevo_item_available,
     parse_number,
 )
@@ -212,7 +213,7 @@ class ElcoBsbLiveSensor(ElcoAerotopEntity, SensorEntity):
 
 
 class ElcoBsbMeteringSensor(ElcoAerotopEntity, SensorEntity):
-    """Optional controller counters in Remocon engineering units."""
+    """Optional controller counters and metering readings."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_entity_registry_enabled_default = False
@@ -235,6 +236,8 @@ class ElcoBsbMeteringSensor(ElcoAerotopEntity, SensorEntity):
     @property
     def native_value(self) -> float | int | None:
         point = self.coordinator.data.discovery.bsb_points.get(self._address)
+        if self.native_unit_of_measurement == UnitOfTime.HOURS:
+            return bsb_runtime_hours(point)
         value = bsb_live_number(point, unit=self.native_unit_of_measurement)
         if value is None or value < 0:
             return None

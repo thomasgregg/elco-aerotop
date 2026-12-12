@@ -2,9 +2,9 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
-## 0.5.15b1
+## 0.5.15
 
-- Add optional BSB compressor and backup-heater runtime and start counters.
+- Add optional BSB compressor and backup-heater runtime and start counters. Convert raw runtime seconds to hours and keep values already labelled in hours.
 - Add optional cumulative delivered heat, energy input, and accumulated performance factor on BSB gateways that return usable readings.
 - Add an optional diagnostic for negative electrical input power and instantaneous COP outside the documented RVS61 range. The existing readings preserve the original Remocon values.
 

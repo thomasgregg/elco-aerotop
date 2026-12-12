@@ -251,6 +251,18 @@ def bsb_live_number(point: Any, *, unit: str | None = None) -> float | None:
     return parse_number(value)
 
 
+def bsb_runtime_hours(point: Any) -> float | None:
+    """Normalize BSB lines 8450, 8452 and 8456 to controller display hours."""
+    rendered = point.get("valueAsString") if isinstance(point, dict) else None
+    if isinstance(rendered, str) and rendered.strip().casefold().endswith("h"):
+        hours = bsb_live_number(point, unit="h")
+    else:
+        # The raw runtime counter has one-second resolution.
+        seconds = bsb_live_number(point, unit="s")
+        hours = seconds / 3600 if seconds is not None else None
+    return hours if hours is not None and 0 <= hours <= 199_999 else None
+
+
 @dataclass(frozen=True, slots=True)
 class Option:
     """A selectable numeric Remocon option."""

@@ -315,10 +315,13 @@ discovery, approximately once an hour. One unsupported group does not invalidate
 Zero is a valid counter reading. Missing values and controller errors make an existing entity
 unavailable until the next usable read. Home Assistant records the counters as
 `total_increasing`, so a counter decreasing at a controller reset begins a new meter cycle.
+The integration reports runtimes in hours and converts the raw seconds returned by Remocon.
+If you enabled runtime entities in v0.5.15b1, their recorded history may still contain readings
+with the old scale. The fix applies to readings received after the upgrade.
 The controller's accumulated factor is also separate from the instantaneous COP (8398) and the
 fixed-date annual factors. Values outside 0–10 remain available in redacted diagnostics for
-comparison with the controller and are unavailable as a factor sensor. No Modbus scale is
-applied to Remocon engineering values.
+comparison with the controller and are unavailable as a factor sensor. The factor and energy
+totals use the readings supplied by Remocon.
 
 To track daily or weekly efficiency, create a Home Assistant Utility Meter helper for each
 energy total using the same cycle, then divide the increase in delivered heat by the increase

@@ -42,7 +42,7 @@ Optional reads use `deferred:background` until a result is available.
 Deferred requests are serialized with core polling but release the gateway lock between probes.
 The pass stops early on a connection failure, on an HTTP rate limit, or after two consecutive
 gateway-level `502`–`504` responses. Isolated timeouts for the card's early BSB readings,
-source outlet minimum (8430), and beta generator counter groups can recover independently.
+source outlet minimum (8430), and generator counter groups can recover independently.
 A `500` from one optional endpoint is treated as
 endpoint-specific and does not open the circuit. `Retry-After` postpones the next optional pass;
 otherwise later discovery can recover without affecting core entity availability.
