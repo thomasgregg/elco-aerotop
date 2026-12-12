@@ -114,6 +114,36 @@ confirms the displayed lines and units. It showed four measurements and dashes f
 Read Remocon's engineering values directly, without applying a raw bus scaling factor.
 No live power or flow address is included in the writable allowlist.
 
+### BSB generator counters and metering
+
+The BSB-LAN catalogue and address encoding identify these read-only datapoints. The integration
+reads the four groups during deferred discovery on BSB heat pumps. Each group uses a separate
+request, with unsupported points and out-of-service values kept in diagnostics when returned.
+The runtime lines 8450, 8452, and 8456 return raw seconds on the tested RVS61 gateway, consistent
+with the Siemens parameter list's resolution of 1/3600 h. The integration converts these
+counters to hours, accepts hours when the response explicitly labels the value `h`, and rejects
+values outside the documented 0–199,999 h range. Diagnostics retain the original responses.
+Controller-specific availability, metering coverage, and the display scale for line 3116 still
+need field confirmation.
+
+| Discovery group | BSB lines | Remocon addresses, in the same order |
+|---|---|---|
+| `compressor_1_counters` | 8450, 8451 | 5834903, 5834907 |
+| `compressor_2_counters` | 8452, 8453 | 5834904, 5834908 |
+| `backup_heater_counters` | 8456, 8457 | 5834437, 5834432 |
+| `cumulative_energy` | 3110, 3113, 3116 | 331955, 331956, 331907 |
+
+For field validation, record the controller and Remocon values for each available line at the
+same time. Compare compressor counters again after a normal heating cycle. Compare the energy
+counters and factor after enough operation for the kWh totals to change. Check units, metering
+scope, and whether a number on 3116 agrees with the controller's decimal display and the meter
+ratio. A reported value such as `23` is insufficient to infer a scaling rule.
+See the [Siemens RVS61 controller manual](https://www.siemensbolt.hu/doc/siemens/pdf/RVS61_F%20series_U2355en_054.pdf)
+and the [Siemens Modbus parameter list](https://www.riello.com/france/produits/catalogue-des-chauffages?action=download&id=20185704-00e586f9ff2ad720b7e34cd7e1399abb)
+and [Remocon energy diagnostics issue](https://github.com/thomasgregg/elco-aerotop/issues/28).
+
+### BSB annual history and Galevo menu discovery
+
 Annual energy history is also a BSB menu family, not the cloud metering response. Ten verified
 fixed-date slots are read as ten isolated eight-address requests. Each slot has a record date, yearly
 performance factor, delivered heating/DHW/cooling energy, and input heating/DHW/cooling energy.

@@ -14,6 +14,7 @@ from homeassistant.const import (
     UnitOfPower,
     UnitOfPressure,
     UnitOfTemperature,
+    UnitOfTime,
     UnitOfVolumeFlowRate,
 )
 from homeassistant.core import HomeAssistant, callback
@@ -27,6 +28,7 @@ from .const import (
     BSB_ENERGY_HISTORY_ADDRESSES,
     BSB_ENTITY_ADDRESSES,
     BSB_LIVE_POINTS,
+    BSB_METERING_GROUPS,
     DOMAIN,
     SYSTEM_TYPE_BSB,
     SYSTEM_TYPE_GALEVO,
@@ -56,6 +58,7 @@ from .models import (
     bsb_point_datetime,
     bsb_point_field_value,
     bsb_point_value,
+    bsb_runtime_hours,
     galevo_item_available,
     parse_number,
 )
@@ -203,6 +206,48 @@ class ElcoBsbLiveSensor(ElcoAerotopEntity, SensorEntity):
     @property
     def native_value(self) -> float | None:
         return bsb_live_number(self.coordinator.data.discovery.bsb_live_points.get(self._address))
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.native_value is not None
+
+
+class ElcoBsbMeteringSensor(ElcoAerotopEntity, SensorEntity):
+    """Optional controller counters and metering readings."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+
+    def __init__(self, coordinator: ElcoDataUpdateCoordinator, key: str, address: str) -> None:
+        super().__init__(coordinator, key)
+        self._address = address
+        self._is_factor = key == "accumulated_performance_factor"
+        self._is_start_count = key.endswith("_starts")
+        self._attr_state_class = (
+            SensorStateClass.MEASUREMENT if self._is_factor else SensorStateClass.TOTAL_INCREASING
+        )
+        if key.endswith("_runtime"):
+            self._attr_device_class = SensorDeviceClass.DURATION
+            self._attr_native_unit_of_measurement = UnitOfTime.HOURS
+        elif key.startswith("cumulative_"):
+            self._attr_device_class = SensorDeviceClass.ENERGY
+            self._attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+
+    @property
+    def native_value(self) -> float | int | None:
+        point = self.coordinator.data.discovery.bsb_points.get(self._address)
+        if self.native_unit_of_measurement == UnitOfTime.HOURS:
+            return bsb_runtime_hours(point)
+        value = bsb_live_number(point, unit=self.native_unit_of_measurement)
+        if value is None or value < 0:
+            return None
+        if self._is_factor:
+            # The RVS61 manual specifies 0–10. Leave out-of-range portal
+            # values in diagnostics without inferring a decimal scale.
+            return value if value <= 10 else None
+        if self._is_start_count:
+            return int(value) if value.is_integer() else None
+        return value
 
     @property
     def available(self) -> bool:
@@ -566,6 +611,11 @@ def _create_entities(
             live_sensor = ElcoBsbLiveSensor(coordinator, key, address)
             if live_sensor.native_value is not None or live_sensor.has_registry_entry("sensor"):
                 entities.append(live_sensor)
+        for points in BSB_METERING_GROUPS.values():
+            for key, address in points.items():
+                meter = ElcoBsbMeteringSensor(coordinator, key, address)
+                if meter.native_value is not None or meter.has_registry_entry("sensor"):
+                    entities.append(meter)
 
     metadata_specs = (
         ("gateway_serial", "gwSerial"),

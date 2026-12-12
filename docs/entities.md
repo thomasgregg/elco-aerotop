@@ -288,6 +288,48 @@ the controller supplies it. Line 3116 is a separate accumulated factor, and line
 belongs to the annual history. The integration does not use either to fill gaps in 8398.
 The three power sensors report kW at the sampling time. Energy totals are measured in kWh.
 
+**Suspect generator reading** is an optional BSB diagnostic binary sensor. It turns on for
+negative electrical input power (8397) or instantaneous COP (8398) outside the documented RVS61
+range of 0–20. Its `issues` attribute identifies the checks that triggered. Both readings must
+be present to report a clear sample. The existing measurement sensors retain the values reported
+by Remocon. Siemens documents that instantaneous COP may come from the metering equipment or a
+configured manufacturer performance curve. The flag checks the sample for these two anomalies
+and does not identify a fault in the heat pump or establish which COP source the controller used.
+
+## BSB generator counters and metering
+
+These read-only diagnostics are disabled by default. A BSB heat pump registers each entity when
+Remocon first returns a usable value. The controller model, firmware, and installed options
+determine which values are available. The integration checks the small groups in background
+discovery, approximately once an hour. One unsupported group does not invalidate the others.
+
+| Line | Entity ID suffix | Reading |
+|---|---|---|
+| 8450 / 8451 | `compressor_1_runtime` / `compressor_1_starts` | Operating hours and start count for compressor 1 |
+| 8452 / 8453 | `compressor_2_runtime` / `compressor_2_starts` | Operating hours and start count for compressor 2, where supported |
+| 8456 / 8457 | `backup_heater_runtime` / `backup_heater_starts` | Operating hours and starts for the electric heater in the heat-pump supply |
+| 3110 | `cumulative_heat_delivered` | Delivered heat in kWh |
+| 3113 | `cumulative_energy_input` | Controller's cumulative energy input in kWh |
+| 3116 | `accumulated_performance_factor` | Controller's accumulated factor since the meter baseline |
+
+Zero is a valid counter reading. Missing values and controller errors make an existing entity
+unavailable until the next usable read. Home Assistant records the counters as
+`total_increasing`, so a counter decreasing at a controller reset begins a new meter cycle.
+The integration reports runtimes in hours and converts the raw seconds returned by Remocon.
+If you enabled runtime entities in v0.5.15b1, their recorded history may still contain readings
+with the old scale. The fix applies to readings received after the upgrade.
+The controller's accumulated factor is also separate from the instantaneous COP (8398) and the
+fixed-date annual factors. Values outside 0–10 remain available in redacted diagnostics for
+comparison with the controller and are unavailable as a factor sensor. The factor and energy
+totals use the readings supplied by Remocon.
+
+To track daily or weekly efficiency, create a Home Assistant Utility Meter helper for each
+energy total using the same cycle, then divide the increase in delivered heat by the increase
+in input energy after verifying the metering scope. A period with missing data, a reset
+that cannot be accounted for, or zero input cannot yield an efficiency reading. Use cumulative
+energy input in the Energy dashboard only after confirming that it represents electrical
+consumption for the equipment you want to track. [Home Assistant Utility Meter](https://www.home-assistant.io/integrations/utility_meter/)
+
 ## Galevo heat-pump status with EM20
 
 Starting in [v0.4.4](https://github.com/thomasgregg/elco-aerotop/releases/tag/v0.4.4),

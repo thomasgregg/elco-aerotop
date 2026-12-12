@@ -10,11 +10,11 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory
 
 from .capabilities import supports_cooling, supports_room_sensor
-from .const import SYSTEM_TYPE_BSB, SYSTEM_TYPE_GALEVO
+from .const import BSB_LIVE_POINTS, SYSTEM_TYPE_BSB, SYSTEM_TYPE_GALEVO
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
 from .galevo import dhw_charging_inputs_available, estimated_dhw_charging
-from .models import ElcoData, galevo_item_available
+from .models import ElcoData, bsb_live_number, galevo_item_available
 
 
 def _system_boolean(data: ElcoData, item_id: str, zone: int = 0) -> bool | None:
@@ -146,6 +146,43 @@ class ElcoControllerErrorBinarySensor(ElcoBinarySensor):
         return {"errors": errors[:10]} if errors is not None else {}
 
 
+class ElcoBsbGeneratorReadingProblem(ElcoAerotopEntity, BinarySensorEntity):
+    """Flag suspect generator samples while preserving the original readings."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+
+    @property
+    def _issues(self) -> list[str] | None:
+        points = self.coordinator.data.discovery.bsb_live_points
+        power = bsb_live_number(points.get(BSB_LIVE_POINTS["heat_pump_electrical_input_power"]))
+        cop = bsb_live_number(points.get(BSB_LIVE_POINTS["heat_pump_instantaneous_cop"]))
+        issues: list[str] = []
+        if power is not None and power < 0:
+            issues.append("negative_electrical_input_power")
+        # RVS61 lists a 0–20 range for 8398, independent of the range for 3116.
+        if cop is not None and not 0 <= cop <= 20:
+            issues.append("instantaneous_cop_out_of_range")
+        if issues or (power is not None and cop is not None):
+            return issues
+        return None
+
+    @property
+    def is_on(self) -> bool | None:
+        issues = self._issues
+        return bool(issues) if issues is not None else None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.is_on is not None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, list[str]] | None:
+        issues = self._issues
+        return {"issues": issues} if issues is not None else None
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -167,6 +204,9 @@ def _create_entities(
         )
         if coordinator.dhw_output_active is not None or output.has_registry_entry("binary_sensor"):
             entities.append(output)
+        quality = ElcoBsbGeneratorReadingProblem(coordinator, "generator_reading_problem")
+        if quality.is_on is not None or quality.has_registry_entry("binary_sensor"):
+            entities.append(quality)
 
     if data.discovery.system_type == SYSTEM_TYPE_GALEVO and features.get("hasEm20") is True:
         # The estimate is opt-in while its accuracy is evaluated upstream.

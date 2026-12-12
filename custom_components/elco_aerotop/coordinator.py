@@ -35,6 +35,7 @@ from .const import (
     BSB_DISCOVERY_GROUPS,
     BSB_ENTITY_ADDRESSES,
     BSB_LIVE_POINTS,
+    BSB_METERING_GROUPS,
     DOMAIN,
     GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED,
     GALEVO_WRITES_ENABLED,
@@ -428,7 +429,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             supported_bsb_groups = len(BSB_DISCOVERY_GROUPS)
             is_bsb = self._system_type() != SYSTEM_TYPE_GALEVO
             for group_name, addresses in BSB_DISCOVERY_GROUPS.items():
-                if group_name.startswith("energy_history_"):
+                if group_name.startswith("energy_history_") or group_name in BSB_METERING_GROUPS:
                     continue
                 if not is_bsb:
                     status[f"bsb_points:{group_name}"] = "unsupported:system_family"
@@ -584,23 +585,35 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     else:
                         status["menu_items"] = "unavailable"
 
-            # Annual history is intentionally last. Some controllers reject an
-            # oversized energy request slowly; this ordering prevents that
-            # optional family from delaying schedules, maintenance, or native
-            # BSB plant data. Each eight-address slot is isolated as well.
+            # Metering is queried after the other discovery families. Each
+            # experimental group and each annual slot uses its own small read.
             for group_name, addresses in BSB_DISCOVERY_GROUPS.items():
-                if not group_name.startswith("energy_history_"):
+                is_metering_group = group_name in BSB_METERING_GROUPS
+                if not (is_metering_group or group_name.startswith("energy_history_")):
                     continue
+                probe = f"bsb_points:{group_name}"
                 if not is_bsb:
-                    status[f"bsb_points:{group_name}"] = "unsupported:system_family"
+                    status[probe] = "unsupported:system_family"
+                    continue
+                if is_metering_group and not (
+                    self._system_type() == SYSTEM_TYPE_BSB and features.get("hpSys") is True
+                ):
+                    status[probe] = "unsupported:feature"
+                    supported_bsb_groups -= 1
                     continue
                 group = await self._async_serialized_optional_probe(
-                    f"bsb_points:{group_name}",
+                    probe,
                     lambda addresses=addresses: self.api.async_get_bsb_points(addresses),
                     status,
                     timeout_seconds=_BSB_PROBE_TIMEOUT,
+                    abort_on_timeout=not is_metering_group,
                 )
                 if isinstance(group, dict):
+                    if is_metering_group:
+                        group = {key: group[key] for key in addresses if key in group}
+                        if not group:
+                            status[probe] = "unavailable:no_points"
+                            continue
                     bsb_points.update(group)
                     available_bsb_groups += 1
 
