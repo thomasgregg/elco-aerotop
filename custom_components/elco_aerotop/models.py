@@ -237,13 +237,17 @@ def bsb_point_available(point: Any) -> bool:
     return True
 
 
-def bsb_live_number(point: Any) -> float | None:
+def bsb_live_number(point: Any, *, unit: str | None = None) -> float | None:
     """Read the portal's engineering value, honoring text and out-of-service markers."""
     if not bsb_point_available(point) or point.get("enumOptions") or point.get("fields"):
         return None
     value = point.get("valueAsString")
     if value in ("", None):
         value = point.get("valueAsNumber")
+    if unit and isinstance(value, str):
+        rendered = value.strip()
+        if rendered.casefold().endswith(unit.casefold()):
+            value = rendered[: -len(unit)]
     return parse_number(value)
 
 

@@ -3,7 +3,11 @@
 import pytest
 
 from custom_components.elco_aerotop.bsb_controls import BSB_WRITABLE_ADDRESSES
-from custom_components.elco_aerotop.const import BSB_LIVE_POINTS
+from custom_components.elco_aerotop.const import (
+    BSB_DISCOVERY_GROUPS,
+    BSB_LIVE_POINTS,
+    BSB_METERING_GROUPS,
+)
 from custom_components.elco_aerotop.models import bsb_live_number
 
 
@@ -37,3 +41,28 @@ def test_generator_addresses_are_distinct_and_read_only():
     addresses = set(BSB_LIVE_POINTS.values())
     assert len(addresses) == 5
     assert addresses.isdisjoint(BSB_WRITABLE_ADDRESSES)
+
+
+@pytest.mark.parametrize(
+    ("text", "unit", "expected"),
+    [
+        ("12,5 kWh", "kWh", 12.5),
+        (" 56\u00a0h ", "h", 56),
+        ("0", "h", 0),
+        ("---", "kWh", None),
+        ("14 Wh", "kWh", None),
+        ("1,234.5 kWh", "kWh", None),
+        ("3 kWh", None, None),
+    ],
+)
+def test_metering_number_uses_the_portal_text_and_expected_unit(text, unit, expected):
+    assert bsb_live_number({"valueAsString": text, "valueAsNumber": 99}, unit=unit) == expected
+
+
+def test_metering_groups_use_distinct_read_only_addresses():
+    addresses = [address for group in BSB_METERING_GROUPS.values() for address in group.values()]
+    assert len(set(addresses)) == len(addresses) == 9
+    assert set(addresses).isdisjoint(BSB_LIVE_POINTS.values())
+    assert set(addresses).isdisjoint(BSB_WRITABLE_ADDRESSES)
+    for name, points in BSB_METERING_GROUPS.items():
+        assert BSB_DISCOVERY_GROUPS[name] == tuple(points.values())

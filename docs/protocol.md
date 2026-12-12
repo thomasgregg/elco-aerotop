@@ -114,6 +114,31 @@ confirms the displayed lines and units. It showed four measurements and dashes f
 Read Remocon's engineering values directly, without applying a raw bus scaling factor.
 No live power or flow address is included in the writable allowlist.
 
+### BSB generator counters and metering
+
+The same BSB-LAN catalogue and address encoding identify these read-only candidates. The beta
+reads the four groups during deferred discovery on BSB heat pumps. Each group uses a separate
+request, with unsupported points and out-of-service values kept in diagnostics when returned.
+The readings are accepted in Remocon engineering units. Controller-specific availability,
+metering coverage, and display scaling still need field confirmation.
+
+| Discovery group | BSB lines | Remocon addresses, in the same order |
+|---|---|---|
+| `compressor_1_counters` | 8450, 8451 | 5834903, 5834907 |
+| `compressor_2_counters` | 8452, 8453 | 5834904, 5834908 |
+| `backup_heater_counters` | 8456, 8457 | 5834437, 5834432 |
+| `cumulative_energy` | 3110, 3113, 3116 | 331955, 331956, 331907 |
+
+For field validation, record the controller and Remocon values for each available line at the
+same time. Compare compressor counters again after a normal heating cycle. Compare the energy
+counters and factor after enough operation for the kWh totals to change. Check units, metering
+scope, and whether a number on 3116 agrees with the controller's decimal display and the meter
+ratio. A reported value such as `23` is insufficient to infer a scaling rule.
+See the [Siemens RVS61 controller manual](https://www.siemensbolt.hu/doc/siemens/pdf/RVS61_F%20series_U2355en_054.pdf)
+and [Remocon energy diagnostics issue](https://github.com/thomasgregg/elco-aerotop/issues/28).
+
+### BSB annual history and Galevo menu discovery
+
 Annual energy history is also a BSB menu family, not the cloud metering response. Ten verified
 fixed-date slots are read as ten isolated eight-address requests. Each slot has a record date, yearly
 performance factor, delivered heating/DHW/cooling energy, and input heating/DHW/cooling energy.

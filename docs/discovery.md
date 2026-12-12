@@ -17,7 +17,7 @@ paths and value types in `response_schema`.
 | Plant and zones | `PlantHomeBsb/GetData` snapshots and optional system data items | Mobile `dataItems` and per-zone responses |
 | Weekly programs | `PlantTimeProgBsb/GetData` | Mobile `timeProgs` |
 | Controller details | Plant-owner payload, maintenance, automated monitoring, `bsbPlantData`, and boiler details | Mobile menu items and bus device inventory |
-| Energy | Cloud metering and ten fixed annual records when returned | Heating, hot-water, and cooling consumption series, plus the previous-year estimate from supported web metering |
+| Energy | Cloud metering, cumulative controller totals, and ten fixed annual records when returned | Heating, hot-water, and cooling consumption series, plus the previous-year estimate from supported web metering |
 | Extra datapoints | Isolated, allowlisted groups for heating-circuit settings, line 7000 messages, and heat-pump data | Returned mobile fields and feature-selected menu items |
 
 BSB heat pumps (`systemType: 5`, `hpSys: true`) probe the five generator measurements
@@ -41,13 +41,19 @@ Optional reads use `deferred:background` until a result is available.
 
 Deferred requests are serialized with core polling but release the gateway lock between probes.
 The pass stops early on a connection failure, on an HTTP rate limit, or after two consecutive
-gateway-level `502`–`504` responses. Probe timeouts also stop the pass, except for the isolated
-source outlet minimum read (line 8430). A `500` from one optional endpoint is treated as
+gateway-level `502`–`504` responses. Isolated timeouts for the card's early BSB readings,
+source outlet minimum (8430), and beta generator counter groups can recover independently.
+A `500` from one optional endpoint is treated as
 endpoint-specific and does not open the circuit. `Retry-After` postpones the next optional pass;
 otherwise later discovery can recover without affecting core entity availability.
 
 BSB annual history is queried independently of cloud metering. Gateways can expose the fixed
-records while reporting `hasMetering: false`. The diagnostic export redacts Galevo bus-device
+records while reporting `hasMetering: false`. Cumulative metering and runtime counters are
+queried on BSB heat pumps independently of that flag too. Look for the returned addresses under
+`data.discovery.bsb_points` and the four group outcomes under
+`data.discovery.probe_status`. [Counter addresses and validation](protocol.md#bsb-generator-counters-and-metering)
+
+The diagnostic export redacts Galevo bus-device
 serials, including the vendor's `sn` field.
 
 Galevo publishes its other optional data before attempting web metering. This read follows

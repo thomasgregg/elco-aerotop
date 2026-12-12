@@ -2,6 +2,12 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.15b1
+
+- Add optional BSB compressor and backup-heater runtime and start counters.
+- Add optional cumulative delivered heat, energy input, and accumulated performance factor on BSB gateways that return usable readings.
+- Add an optional diagnostic for negative electrical input power and instantaneous COP outside the documented RVS61 range. The existing readings preserve the original Remocon values.
+
 ## 0.5.14
 
 - Holiday edits and cancellations use the period shown in Home Assistant. The integration rejects ambiguous slots and verifies cancellation against a complete response. The holiday operating-level select recognizes English, German and French controller labels.

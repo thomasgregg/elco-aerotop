@@ -163,6 +163,28 @@ BSB_LIVE_POINTS: Final = {
     "heat_pump_water_flow_rate": "332559",  # 8460
 }
 
+# Candidate Remocon addresses from the audited BSB-LAN catalogue. Keep these
+# optional counter groups apart from live diagnostics and from each other.
+BSB_METERING_GROUPS: Final = {
+    "compressor_1_counters": {
+        "compressor_1_runtime": "5834903",  # 8450, 0x590897
+        "compressor_1_starts": "5834907",  # 8451, 0x59089B
+    },
+    "compressor_2_counters": {
+        "compressor_2_runtime": "5834904",  # 8452, 0x590898
+        "compressor_2_starts": "5834908",  # 8453, 0x59089C
+    },
+    "backup_heater_counters": {
+        "backup_heater_runtime": "5834437",  # 8456, 0x5906C5
+        "backup_heater_starts": "5834432",  # 8457, 0x5906C0
+    },
+    "cumulative_energy": {
+        "cumulative_heat_delivered": "331955",  # 3110, 0x0510B3
+        "cumulative_energy_input": "331956",  # 3113, 0x0510B4
+        "accumulated_performance_factor": "331907",  # 3116, 0x051083
+    },
+}
+
 BSB_DISCOVERY_ADDRESSES: Final = (
     *BSB_ENTITY_ADDRESSES.values(),
     *BSB_ENERGY_HISTORY_ADDRESS_LIST,
@@ -220,6 +242,7 @@ BSB_DISCOVERY_GROUPS: Final = {
         "329139",  # Program 4/DHW > 576 Default values
         "2950338",  # Holidays heating/cooling 1 > 648 Operating level
     ),
+    **{group: tuple(points.values()) for group, points in BSB_METERING_GROUPS.items()},
     # One controller-bus request per annual slot is deliberate. A live gateway
     # returned "Communication error" for one 80-address request even though the
     # same points are readable in smaller structured JSON batches.
