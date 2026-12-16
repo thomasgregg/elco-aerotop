@@ -443,8 +443,12 @@ at least 0.5 K can end the estimate early. A draw near the target can mimic this
 The thresholds are based on one installation. This is an estimate of a charging cycle,
 not independent proof of compressor activity or valve position.
 
-A restart, lost input or changed schedule target discards old evidence. A tank between
-the thresholds may show unavailable until new evidence arrives. An unchanging mid-band
+A restart, lost input or changed schedule target clears the previous cycle. When the
+schedule changes the target, the trial can evaluate a valid tank reading up to ten
+minutes old against the new target. This local check keeps the original sample time
+and ignores any flow batch started before the change. It makes no gateway request.
+An older reading or a tank between the thresholds can leave the estimate unavailable
+until new evidence arrives. An unchanging mid-band
 estimate expires on a subsequent sample after three hours without progress.
 Short cycles can fall entirely between polls. Check the actual setting and your
 automations before opting in. The schedule sensor and Flow card can show the current

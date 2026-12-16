@@ -1,10 +1,13 @@
 """Verify the hot-water trial with real HA entities and a simulated gateway."""
 
 import asyncio
+from dataclasses import replace
+from datetime import timedelta
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 from test_em20_status import (
     _binary_state,
@@ -149,18 +152,75 @@ async def test_unknown_schedule_and_invalid_boost_cannot_start(hass, em20_fixtur
 
 
 @pytest.mark.freeze_time("2026-12-07T17:59:55Z", real_asyncio=True)
-async def test_boundary_does_not_reuse_tank_or_poll(hass, em20_fixture, freezer):
+@pytest.mark.parametrize("tank,expected", [(45, "off"), (40, "off"), (37, "unavailable")])
+async def test_boundary_resets_history_without_polling(hass, em20_fixture, freezer, tank, expected):
     api, _, _, _ = em20_fixture
-    coordinator = await _trial(hass, em20_fixture, 45)
+    coordinator = await _trial(hass, em20_fixture, tank)
     assert _charging(hass) == "on"
+    captured = coordinator.data.captured_at
     api.async_get_galevo_data.reset_mock()
     freezer.move_to("2026-12-07T18:00:02Z")
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     api.async_get_galevo_data.assert_not_awaited()
+    assert coordinator.data.captured_at == captured
+    assert _charging(hass) == expected
+    await _refresh(hass, coordinator)
+    assert _charging(hass) == expected
+
+
+@pytest.mark.freeze_time("2026-12-07T04:44:55Z", real_asyncio=True)
+@pytest.mark.parametrize(
+    "tank,age,expected",
+    [
+        (41, 400, "on"),
+        (46, 600, "on"),
+        (46, 601, "unavailable"),
+        (43, 3540, "unavailable"),
+        (43, -1, "unavailable"),
+        (46.1, 5, "unavailable"),
+        (53, 5, "off"),
+    ],
+)
+async def test_morning_boundary_sample_age(hass, em20_fixture, freezer, tank, age, expected):
+    api, _, _, _ = em20_fixture
+    coordinator = await _trial(hass, em20_fixture, tank)
+    api.async_get_galevo_data.reset_mock()
+    freezer.move_to("2026-12-07T04:45:02Z")
+    coordinator.data = replace(
+        coordinator.data, captured_at=dt_util.utcnow() - timedelta(seconds=age)
+    )
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    api.async_get_galevo_data.assert_not_awaited()
+    assert _charging(hass) == expected
+
+
+@pytest.mark.freeze_time("2026-12-07T04:44:59Z", real_asyncio=True)
+async def test_flow_in_flight_at_boundary_requires_a_new_capture(hass, em20_fixture, freezer):
+    _, _, _, menu = em20_fixture
+    coordinator = await _trial(hass, em20_fixture, 50)
+    before = coordinator._core_sequence
+    menu["348"]["value"] = 60
+    freezer.move_to("2026-12-07T04:45:01Z")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _charging(hass) == "unavailable"
+    await coordinator._async_refresh_hp_status(before)
     assert _charging(hass) == "unavailable"
     await _refresh(hass, coordinator)
-    assert _charging(hass) == "off"
+    assert _charging(hass) == "on"
+
+
+@pytest.mark.freeze_time("2026-12-07T04:44:59Z", real_asyncio=True)
+async def test_failed_poll_cannot_seed_boundary(hass, em20_fixture, freezer):
+    coordinator = await _trial(hass, em20_fixture, 41)
+    coordinator.last_update_success = False
+    freezer.move_to("2026-12-07T04:45:01Z")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert coordinator.tank_charging.state is None
+    assert _charging(hass) == "unavailable"
 
 
 @pytest.mark.freeze_time("2026-12-07T09:00:00Z", real_asyncio=True)

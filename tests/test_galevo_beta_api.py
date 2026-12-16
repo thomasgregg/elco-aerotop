@@ -387,6 +387,86 @@ async def test_writable_boolean_data_item_keeps_the_gateway_wire_type():
     assert sent["prevValue"] is False
 
 
+@pytest.mark.parametrize(
+    "item_id,old,new,options",
+    [
+        ("IsDhwBoost", 0.0, 1.0, [0, 1]),
+        ("IsDhwBoost", 1.0, 0.0, [0, 1]),
+        ("IsQuite", False, 1.0, [0, 1]),
+        ("AutomaticThermoregulation", 0, 1, [0, 1]),
+        ("HybridMode", 0, 2, [0, 2, 3]),
+    ],
+)
+async def test_enum_zero_bounds_do_not_override_options(item_id, old, new, options):
+    client, session = _client(FakeResponse(json_data={"success": True}))
+    item = {
+        "id": item_id,
+        "value": old,
+        "kind": 3,
+        "min": 0.0,
+        "max": 0.0,
+        "step": 0.0,
+        "options": options,
+        "readOnly": False,
+        "expiresOn": 42,
+    }
+    await client.async_set_galevo_data_item(item, new)
+    assert len(session.calls) == 1
+    sent = session.calls[0][2]["json"]["items"][0]
+    assert sent["value"] == new and isinstance(sent["value"], bool) == isinstance(old, bool)
+    assert sent["prevValue"] == old and sent["prevExpiresOn"] == 42
+    assert item["value"] == old
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"readOnly": True},
+        {"ro": True},
+        {"invalid": True},
+        {"available": False},
+        {"options": [0, 2]},
+        {"options": []},
+        {"options": None},
+        {"options": [0, 1, None]},
+        {"options": [0, 1, float("inf")]},
+        {"options": "0,1"},
+        {"kind": 1},
+        {"step": 0.5},
+        {"min": -1},
+    ],
+)
+async def test_enum_rejects_unsafe_overrides(changes):
+    client, session = _client()
+    item = dict(kind=3, value=0, min=0, max=0, step=0, options=[0, 1])
+    with pytest.raises(ValueError):
+        await client.async_set_galevo_data_item({**item, **changes}, 1)
+    assert session.calls == []
+
+
+async def test_dhw_read_skips_zones_and_preserves_cooling_cache():
+    client, session = _client(
+        FakeResponse(json_data={"data": {"items": [{"id": "IsDhwBoost", "value": 0}]}})
+    )
+    cached = {"ZoneComfortCoolingTemp:1": {"value": 25}}
+    client.last_system_items = cached.copy()
+    data, items = await client.async_get_galevo_data({}, [1, 2, 3], dhw_only=True)
+    assert not data.zones and items == {"IsDhwBoost:0": {"id": "IsDhwBoost", "value": 0}}
+    assert client.last_system_items == cached
+    assert len(session.calls) == 1
+    body = session.calls[0][2]["json"]
+    assert body["useCache"] is False
+    assert {item["zn"] for item in body["items"]} == {0}
+    assert {item["id"] for item in body["items"]} == {
+        "DhwMode",
+        "DhwTemp",
+        "DhwTimeProgComfortTemp",
+        "DhwTimeProgEconomyTemp",
+        "DhwStorageTemperature",
+        "IsDhwBoost",
+    }
+
+
 async def test_galevo_cooling_setpoint_writes_only_the_changed_item():
     client, session = _client(FakeResponse(json_data={"success": True}))
     items = {
@@ -459,7 +539,15 @@ async def test_galevo_heating_preserves_the_companion_and_permissions():
 
 @pytest.mark.parametrize(
     ("overrides", "value"),
-    [({"readOnly": True}, 21), ({"invalid": True}, 21), ({}, 21.25), ({}, 45), ({}, float("nan"))],
+    [
+        ({"readOnly": True}, 21),
+        ({"invalid": True}, 21),
+        ({}, 21.25),
+        ({}, 45),
+        ({}, float("nan")),
+        ({"kind": 3, "options": [20, 45]}, 45),
+        ({"kind": 3, "options": [20, 21.25]}, 21.25),
+    ],
 )
 async def test_data_item_validation_prevents_requests(monkeypatch, overrides, value):
     monkeypatch.setattr(api_module, "GALEVO_WRITES_ENABLED", True)

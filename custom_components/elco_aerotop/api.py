@@ -43,6 +43,7 @@ from .const import (
     GALEVO_BUS_DEVICES_PATH,
     GALEVO_CONS_SEQUENCES_PATH,
     GALEVO_DATA_ITEMS_SET_PATH,
+    GALEVO_DHW_ITEM_IDS,
     GALEVO_DHW_MODE_PATH,
     GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED,
     GALEVO_DHW_TEMP_PATH,
@@ -91,6 +92,7 @@ from .models import (
     controller_system_type,
     galevo_item_available,
     galevo_item_writable,
+    parse_number,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -563,6 +565,8 @@ class ElcoApiClient:
         features: dict[str, Any],
         zone_numbers: list[int],
         culture: str = "en",
+        *,
+        dhw_only: bool = False,
     ) -> dict[str, dict[str, Any]]:
         """Fetch the safe scalar data items exposed by the mobile API.
 
@@ -576,6 +580,10 @@ class ElcoApiClient:
         """
         galevo = self.system_type == SYSTEM_TYPE_GALEVO
         global_ids = GALEVO_GLOBAL_DATA_ITEM_IDS if galevo else BSB_GLOBAL_DATA_ITEM_IDS
+        if dhw_only:
+            if not galevo or zone_numbers:
+                raise ValueError("Request Galevo hot-water items separately from zone items")
+            global_ids = GALEVO_DHW_ITEM_IDS
         zone_ids = GALEVO_ZONE_DATA_ITEM_IDS if galevo else BSB_ZONE_DATA_ITEM_IDS
         items = [{"id": item_id, "zn": 0} for item_id in global_ids]
         items.extend(
@@ -971,7 +979,22 @@ class ElcoApiClient:
         options = item.get("options")
         if isinstance(options, list) and options and value not in options:
             raise ValueError("Value is outside the controller's allowed options")
-        NumericVariable.parse(item).validate(value)
+        variable = NumericVariable.parse(item)
+        # Some option items carry placeholder numeric constraints. Only that
+        # exact shape can bypass the numeric bounds, never a genuine range.
+        if (
+            item.get("kind") == 3
+            and variable.minimum == variable.maximum == variable.step == 0
+            and isinstance(options, list)
+            and options
+        ):
+            if not isfinite(value) or any(
+                not isinstance(option, int | float) or parse_number(option) is None
+                for option in options
+            ):
+                raise ValueError("Invalid controller option")
+        else:
+            variable.validate(value)
         set_item = {
             **item,
             "value": bool(value) if isinstance(old_value, bool) else value,
@@ -1092,12 +1115,20 @@ class ElcoApiClient:
         culture: str = "en",
         *,
         allow_partial_zones: bool = False,
+        dhw_only: bool = False,
     ) -> tuple[ElcoData, dict[str, dict[str, Any]]]:
-        """Read Galevo plant and zone data.
+        """Read Galevo plant and zone data or a hot-water command snapshot.
 
         Polling can isolate a failed zone. Command reads use a complete
         snapshot with a shared deadline and retry policy.
         """
+        if dhw_only:
+            items = await self._async_read_with_retry(
+                "Galevo hot water",
+                partial(self.async_get_system_items, features, [], culture=culture, dhw_only=True),
+            )
+            # Leave the zone cache used by cooling writes intact.
+            return ElcoData(self.gateway_id, PlantState.from_galevo(items)), items
         if allow_partial_zones:
             return await self._async_get_galevo_data_once(
                 features, zone_numbers, culture, allow_partial_zones=True

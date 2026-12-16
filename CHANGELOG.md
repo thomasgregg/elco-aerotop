@@ -2,6 +2,20 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.16b10
+
+- Fix local rejection of Galevo hot-water boost when the controller lists both
+  switch positions but reports zero for minimum, maximum and step.
+- Skip heating-zone reads when setting a Galevo hot-water temperature or switching
+  boost. Keep schedule checks, companion limits and delayed confirmation. Debug
+  logging now shows the time spent waiting for the gateway and checking commands.
+- Re-evaluate the experimental EM20 charging estimate at a schedule change using a
+  valid tank reading up to ten minutes old. Discard the previous trend and any
+  pending flow evidence. The default flow estimate and polling interval stay unchanged.
+
+Thanks to @lodzen for the [field tests](https://github.com/thomasgregg/elco-aerotop/issues/42)
+and the schedule change approach in [#48](https://github.com/thomasgregg/elco-aerotop/pull/48).
+
 ## 0.5.16b9
 
 - Give Galevo gateways more time to confirm a hot-water temperature or boost change.

@@ -258,6 +258,14 @@ BSB_DISCOVERY_GROUPS: Final = {
 # the authoritative read surface there. On BSB gateways the same endpoint is
 # only tried as an optional discovery probe; items the controller does not
 # expose are simply omitted from the response.
+GALEVO_DHW_ITEM_IDS: Final = (
+    "DhwTemp",
+    "DhwMode",
+    "DhwStorageTemperature",
+    "DhwTimeProgComfortTemp",
+    "DhwTimeProgEconomyTemp",
+    "IsDhwBoost",
+)
 GALEVO_GLOBAL_DATA_ITEM_IDS: Final = (
     "HeatingCircuitPressure",
     "ChFlowTemp",
@@ -267,11 +275,7 @@ GALEVO_GLOBAL_DATA_ITEM_IDS: Final = (
     "PlantMode",
     "Holiday",
     "IsFlameOn",
-    "DhwTemp",
-    "DhwMode",
-    "DhwStorageTemperature",
-    "DhwTimeProgComfortTemp",
-    "DhwTimeProgEconomyTemp",
+    *GALEVO_DHW_ITEM_IDS,
     "IsHeatingPumpOn",
     "AutomaticThermoregulation",
     "AntilegionellaOnOff",
@@ -279,7 +283,6 @@ GALEVO_GLOBAL_DATA_ITEM_IDS: Final = (
     "AntilegionellaFreq",
     "HybridMode",
     "IsResistorOn",
-    "IsDhwBoost",
     "BufferControlMode",
     # Advanced-settings page items (quiet mode, eco logic); absent on plants
     # without them, the server omits them.

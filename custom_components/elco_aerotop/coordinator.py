@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
-from contextlib import asynccontextmanager, suppress
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Generator
+from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -43,6 +43,7 @@ from .const import (
     CONF_SCHEDULE_AWARE_DHW,
     CONF_TANK_CHARGING,
     DOMAIN,
+    GALEVO_DHW_ITEM_IDS,
     GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED,
     GALEVO_WRITES_ENABLED,
     MENU_ITEM_BASE_IDS,
@@ -68,6 +69,7 @@ from .metering import GalevoAnnualMetering, galevo_annual_metering
 from .models import (
     ElcoData,
     NumericVariable,
+    PlantState,
     ReadOnlyDiscovery,
     SelectVariable,
     bsb_energy_value,
@@ -91,6 +93,8 @@ _HP_STATUS_TIMEOUT = 5
 # Keep the first read immediate. Bound the extra time holding the per-gateway lock.
 _DHW_CONFIRMATION_DELAYS = (1.0, 4.0)
 _DHW_CONFIRMATION_BUDGET = 15.0
+_DHW_BOUNDARY_MAX_AGE = timedelta(minutes=10)
+_DHW_KEYS = frozenset(f"{item}:0" for item in GALEVO_DHW_ITEM_IDS)
 _TRANSIENT_RECOVERY_DELAYS = (60, 300, 900)
 _DEFAULT_RATE_LIMIT_DELAY = 300
 _TRANSIENT_RESPONSE_STATUSES = frozenset({408, 500, 502, 503, 504})
@@ -112,6 +116,17 @@ _OPTIONAL_BACKOFF_PROBES = {
     "bsb_points:plant_pressure",
 }
 _RECHECK_SECONDS = 24 * 3600
+
+
+@contextmanager
+def _command_timer(description: str, phase: str) -> Generator[None, None, None]:
+    """Measure command phases without recording identifiers, payloads or settings."""
+    clock = asyncio.get_running_loop().time
+    start = clock()
+    try:
+        yield
+    finally:
+        _LOGGER.debug("Galevo %s / %s took %.3f s", description, phase, clock() - start)
 
 
 def _point_problem(point: Any) -> str | None:
@@ -287,15 +302,20 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._dhw_transition_unsub = None
         if self.unloading:
             return
+        now = dt_util.now()
         if (
             self.use_tank_charging
             and self.data is not None
-            and self.tank_charging.target
-            != effective_dhw_target_temperature(self.data, dt_util.now())
+            and self.tank_charging.target != effective_dhw_target_temperature(self.data, now)
         ):
-            # The new target is known but the last tank sample predates it.
+            # Invalidate even a flow request that is still in flight. A recent
+            # tank sample can seed the new target, but retains its capture time.
             self.tank_charging.clear()
+            self._core_sequence += 1
             self._flow_sequence = None
+            age = dt_util.utcnow() - self.data.captured_at
+            if self.last_update_success and timedelta(0) <= age <= _DHW_BOUNDARY_MAX_AGE:
+                self.tank_charging.observe(self.data, now)
         self.async_update_listeners()
         self._rearm_dhw_transition_timer()
 
@@ -1526,7 +1546,9 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         if remaining := self._gateway_backoff():
             raise ElcoResponseError("Remocon requested a polling delay", retry_after=remaining)
 
-    async def _async_fresh_data(self, zone_numbers: list[int] | None = None) -> ElcoData:
+    async def _async_fresh_data(
+        self, zone_numbers: list[int] | None = None, *, dhw_only: bool = False
+    ) -> ElcoData:
         """Read uncached state for the requested zones."""
         self._check_command_allowed()
         if self._zone_numbers is None:
@@ -1537,6 +1559,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 self._features or {},
                 requested_zones,
                 culture=self._culture,
+                dhw_only=dhw_only,
             )
             return replace(
                 data,
@@ -1964,7 +1987,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         """Check the original destination again under the gateway lock."""
         if displayed_route != DHW_SETPOINT_ALWAYS:
             try:
-                schedule = await self.api.async_get_galevo_time_prog("Dhw")
+                with _command_timer("Domestic hot water change", "program read"):
+                    schedule = await self.api.async_get_galevo_time_prog("Dhw")
             except (ElcoConnectionError, ElcoResponseError) as err:
                 # This is a preflight read. Never reconcile it as a possible write.
                 self._record_response_backoff(err)
@@ -1976,7 +2000,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             data = replace(data, discovery=replace(data.discovery, schedules=schedules))
         route = editable_dhw_target_route(data, dt_util.now())
         if route != displayed_route:
-            self._publish_galevo_snapshot(data)
+            self._publish_dhw_snapshot(data)
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="dhw_target_unknown" if route is None else "dhw_target_changed",
@@ -2002,7 +2026,10 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 # Scheduled comfort and Always Active share the comfort argument
                 # but write different endpoints. Never retarget an edit in flight.
                 if displayed_mode is None or plant.dhw_mode.value != displayed_mode:
-                    self._publish_galevo_snapshot(data)
+                    if mode is None:
+                        self._publish_dhw_snapshot(data)
+                    else:
+                        self._publish_galevo_snapshot(data)
                     raise HomeAssistantError(
                         translation_domain=DOMAIN, translation_key="dhw_mode_changed"
                     )
@@ -2052,6 +2079,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 write,
                 matches,
                 delayed_confirmation=comfort is not None or reduced is not None,
+                dhw_only=mode is None,
             )
         except HomeAssistantError as err:
             if changed_mode:
@@ -2068,18 +2096,27 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         matches: Callable[[ElcoData], bool],
         description: str,
         delayed_confirmation: bool = False,
+        dhw_only: bool = False,
     ) -> tuple[ElcoData, HomeAssistantError | None]:
         """Verify a single write without publishing intermediate stale snapshots."""
         observed: ElcoData | None = None
 
+        async def send() -> None:
+            with _command_timer(description, "command"):
+                await write()
+
+        async def readback() -> ElcoData:
+            with _command_timer(description, "confirmation read"):
+                return await self._async_fresh_data(dhw_only=dhw_only)
+
         async def reconcile() -> ElcoData:
             nonlocal observed
             try:
-                observed = await self._async_fresh_data()
+                observed = await readback()
                 if matches(observed):
                     return observed
                 if not delayed_confirmation:
-                    observed = await self._async_fresh_data()
+                    observed = await readback()
                     return observed
                 # Only reads are repeated. The same guard applies after an ambiguous POST.
                 async with asyncio.timeout(_DHW_CONFIRMATION_BUDGET):
@@ -2087,7 +2124,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                         self._check_command_allowed()
                         await asyncio.sleep(delay)
                         self._check_command_allowed()
-                        observed = await self._async_fresh_data()
+                        observed = await readback()
                         if matches(observed):
                             break
                 return observed
@@ -2099,7 +2136,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 raise
 
         failure = await self._async_write_with_reconciliation(
-            write=write,
+            write=send,
             reconcile=reconcile,
             matches=matches,
             description=description,
@@ -2107,6 +2144,25 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         )
         assert observed is not None
         return observed, failure
+
+    def _publish_dhw_snapshot(self, data: ElcoData) -> None:
+        """Replace only the hot-water fields, without postponing the next full poll."""
+        current = self.data
+        if self.unloading or current is None or not self.last_update_success:
+            return
+        items = dict(current.discovery.system_items)
+        for key in _DHW_KEYS:
+            items.pop(key, None)
+            if key in data.discovery.system_items:
+                items[key] = data.discovery.system_items[key]
+        self.data = self._core_snapshot(
+            replace(current, plant=PlantState.from_galevo(items), captured_at=data.captured_at),
+            items,
+            current.discovery.probe_status,
+            SYSTEM_TYPE_GALEVO,
+        )
+        self.async_update_listeners()
+        self._rearm_dhw_transition_timer()
 
     def _publish_galevo_snapshot(self, data: ElcoData) -> None:
         """Publish the complete command readback while still holding the gateway lock."""
@@ -2128,22 +2184,34 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         matches: Callable[[ElcoData], bool],
         *,
         delayed_confirmation: bool = False,
+        dhw_only: bool = False,
     ) -> None:
         """Validate, send and verify a Galevo command under the gateway lock."""
         if self._system_type() != SYSTEM_TYPE_GALEVO:
             raise HomeAssistantError("This control requires a Galevo gateway")
+        started = asyncio.get_running_loop().time()
         async with self._command_lock:
             try:
                 await self._async_cancel_deferred_discovery()
                 async with self._command_gateway_access():
-                    fresh = await self._async_fresh_data()
+                    _LOGGER.debug(
+                        "Galevo %s / gateway wait took %.3f s",
+                        description,
+                        asyncio.get_running_loop().time() - started,
+                    )
+                    with _command_timer(description, "preflight"):
+                        fresh = await self._async_fresh_data(dhw_only=dhw_only)
                     observed, failure = await self._async_galevo_write_and_read(
                         write=lambda: write(fresh),
                         matches=matches,
                         description=description,
                         delayed_confirmation=delayed_confirmation,
+                        dhw_only=dhw_only,
                     )
-                    self._publish_galevo_snapshot(observed)
+                    if dhw_only:
+                        self._publish_dhw_snapshot(observed)
+                    else:
+                        self._publish_galevo_snapshot(observed)
                 if failure is not None:
                     raise failure
             except ValueError as err:
@@ -2206,7 +2274,11 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             )
 
         await self._async_galevo_command(
-            "Scheduled hot-water comfort change", write, confirmed, delayed_confirmation=True
+            "Scheduled hot-water comfort change",
+            write,
+            confirmed,
+            delayed_confirmation=True,
+            dhw_only=True,
         )
 
     def set_pending_holiday(self, *, start: date | None, end: date | None) -> None:
@@ -2303,8 +2375,13 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             if not matches(data):
                 await self.api.async_set_galevo_data_item(item, value)
 
+        boost = item_key == "IsDhwBoost:0"
         await self._async_galevo_command(
-            "Data item change", write, matches, delayed_confirmation=item_key == "IsDhwBoost:0"
+            "Hot water boost" if boost else "Data item change",
+            write,
+            matches,
+            delayed_confirmation=boost,
+            dhw_only=boost,
         )
 
     async def async_set_zone_mode(self, zone_number: int, mode: int) -> None:

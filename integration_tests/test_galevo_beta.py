@@ -940,7 +940,8 @@ async def test_consecutive_plant_mode_commands_publish_complete_multizone_snapsh
     release_first_confirmation = asyncio.Event()
     read_snapshot = api.async_get_galevo_data.side_effect
 
-    async def read(features, zones, *, culture, allow_partial_zones=False):
+    async def read(features, zones, *, culture, allow_partial_zones=False, dhw_only=False):
+        assert not dhw_only
         assert zones == [1, 2]
         if api.async_get_galevo_data.await_count == 3:
             before_first_confirmation.set()
@@ -2188,11 +2189,13 @@ async def test_galevo_dhw_confirmation(
     if ambiguous:
         write.side_effect = ElcoConnectionError("write response lost")
     previous = coordinator.data
+    last_full = coordinator.last_successful_update
     snapshot = api.async_get_galevo_data.side_effect
     api.async_get_galevo_data.reset_mock()
 
     def read(*args, **kwargs):
         assert coordinator.data is previous
+        assert kwargs.get("dhw_only") is True
         assert coordinator._command_lock.locked() and coordinator._gateway_lock.locked()
         if api.async_get_galevo_data.await_count == 2 + stale:
             if boost:
@@ -2210,11 +2213,102 @@ async def test_galevo_dhw_confirmation(
         await command
     write.assert_awaited_once()
     assert api.async_get_galevo_data.await_count == min(stale + 2, 4)
+    assert coordinator.data.zones is previous.zones
+    assert coordinator.last_successful_update == last_full
     if boost:
         assert hass.states.get(entity).state == ("off" if stale == 3 else "on")
     else:
         assert hass.states.get(entity).attributes["temperature"] == (53 if stale == 3 else 52)
         assert coordinator.data.plant.dhw_reduced_temperature.value == 40
+
+
+@pytest.mark.parametrize("change", ["missing", "locked", "unavailable"])
+async def test_boost_rechecks_fresh_permissions(hass, galevo_fixture, change):
+    api, entry, items = galevo_fixture
+    items.update(_scheduled_dhw_items())
+    items["IsDhwBoost:0"] = {"value": 0.0, "options": [0, 1]}
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    entity = er.async_get(hass).async_get_entity_id(
+        "switch", DOMAIN, f"{GATEWAY_ID}_domestic_hot_water_boost"
+    )
+    if change == "missing":
+        del items["IsDhwBoost:0"]
+    elif change == "locked":
+        items["IsDhwBoost:0"]["readOnly"] = True
+    else:
+        items["IsDhwBoost:0"]["available"] = False
+    with pytest.raises(HomeAssistantError, match="writable"):
+        await hass.services.async_call("switch", "turn_on", {"entity_id": entity}, blocking=True)
+    api.async_set_galevo_data_item.assert_not_awaited()
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_boost_command_uses_real_validation_and_scoped_reads(
+    hass, galevo_fixture, monkeypatch, enabled
+):
+    api, entry, items = galevo_fixture
+    items.update(_scheduled_dhw_items())
+    items["OutsideTemp:0"] = {"value": 4}
+    items["HeatingFlowTemp:1"] = {"value": 32}
+    items["DhwStorageTemperature:0"] = {"value": 45}
+    items["IsDhwBoost:0"] = {
+        "id": "IsDhwBoost",
+        "value": float(not enabled),
+        "kind": 3,
+        "min": 0.0,
+        "max": 0.0,
+        "step": 0.0,
+        "options": [0, 1],
+        "readOnly": False,
+    }
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    coordinator = entry.runtime_data
+    coordinator.data = replace(coordinator.data, unavailable_zones=(2,))
+    coordinator.update_interval = timedelta(seconds=60)
+    before = coordinator.data
+    client = ElcoApiClient(Mock(), "user", "pass", GATEWAY_ID, "https://example.test")
+    client.last_features_response = api.last_features_response
+
+    async def read(*args, body, **kwargs):
+        assert all(item["zn"] == 0 for item in body["items"])
+        return {
+            "items": [
+                {**items[key], "id": item["id"]}
+                for item in body["items"]
+                if (key := item["id"] + ":0") in items
+            ]
+        }
+
+    async def write(*args, body, **kwargs):
+        [sent] = body["items"]
+        assert sent["id"] == "IsDhwBoost"
+        assert sent["prevValue"] == float(not enabled)
+        assert sent["value"] == float(enabled)
+        items["IsDhwBoost:0"]["value"] = sent["value"]
+        del items["DhwStorageTemperature:0"]
+        return {}
+
+    monkeypatch.setattr(client, "_request_payload", AsyncMock(side_effect=read))
+    monkeypatch.setattr(client, "_request_mobile_payload", AsyncMock(side_effect=write))
+    api.async_get_galevo_data.side_effect = client.async_get_galevo_data
+    api.async_set_galevo_data_item.side_effect = client.async_set_galevo_data_item
+    entity = er.async_get(hass).async_get_entity_id(
+        "switch", DOMAIN, f"{GATEWAY_ID}_domestic_hot_water_boost"
+    )
+    await hass.services.async_call(
+        "switch", "turn_on" if enabled else "turn_off", {"entity_id": entity}, blocking=True
+    )
+    assert hass.states.get(entity).state == ("on" if enabled else "off")
+    assert client._request_payload.await_count == 2
+    client._request_mobile_payload.assert_awaited_once()
+    assert coordinator.data.plant.dhw_current_temperature is None
+    assert coordinator.data.plant.outside_temperature == 4
+    assert coordinator.data.discovery.system_value("HeatingFlowTemp", 1) == 32
+    assert coordinator.data.zones is before.zones
+    assert coordinator.data.unavailable_zones == (2,)
+    assert coordinator.update_interval == timedelta(seconds=60)
 
 
 @pytest.mark.parametrize("failure", ["rate_limit", "timeout", "rejected", "cancel"])

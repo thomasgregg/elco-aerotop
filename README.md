@@ -299,7 +299,8 @@ companion value. Every write therefore follows this sequence:
 1. Acquire a per-device command lock.
 2. Stop optional background discovery and acquire the shared gateway-traffic lock.
 3. Fetch uncached state for the affected zone or plant. BSB hot-water commands read one known
-   zone with the plant data. Galevo plant-wide commands use the mobile snapshot.
+   zone with the plant data. Galevo temperature-only hot-water edits and boost commands
+   read six hot-water items together. They skip individual heating-zone requests.
 4. Validate the requested value against current gateway limits or allowed options.
 5. Enforce the relationship between comfort and reduced temperatures.
 6. Preserve all unchanged companion values required by the endpoint.
@@ -308,7 +309,8 @@ companion value. Every write therefore follows this sequence:
 8. Never resend a command after a timeout, disconnect, or ambiguous server failure. When Remocon
    permits another request, use an uncached read to check whether the command took effect.
 9. Publish the refreshed core state. BSB updates optional system readings in the background.
-   Galevo plant-wide controls publish the complete verification snapshot directly.
+   Galevo publishes only the fields covered by the verification read. A hot-water
+   read leaves the next full poll and its last successful update time unchanged.
 
 Galevo checks the result immediately. For hot-water temperatures and the boost switch,
 if the first snapshot differs, the integration waits one second before checking again

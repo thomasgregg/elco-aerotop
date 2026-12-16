@@ -238,6 +238,20 @@ data-item and zone endpoints.
 The core snapshot uses the mobile `dataItems/get` and zone endpoints. The optional mobile
 time-program probe uses IDs 1–6 for heating, 7 for domestic hot water, and 9–14 for cooling.
 
+Galevo hot-water temperature and boost commands request `DhwMode`, `DhwTemp`,
+`DhwTimeProgComfortTemp`, `DhwTimeProgEconomyTemp`, `DhwStorageTemperature` and
+`IsDhwBoost` together with caching disabled. A successful immediate check takes
+two item reads and one write regardless of the zone count. Schedule-aware edits
+also check the program when needed. Commands that include a mode still read the
+full snapshot. Debug logs show the gateway wait, preflight, command and individual
+confirmation read times. The command time includes any nested program read.
+
+Some option items report `kind=3` and zero for all three numeric constraints.
+For this shape a nonempty list of finite numeric options defines the allowed
+values. For example, `IsDhwBoost` can offer both 0 and 1 even with a zero maximum.
+Read-only and availability checks apply before sending. Other ranges and steps
+still apply even if the item also advertises options.
+
 The R2 home-screen snapshot `PlantHome/GetData` was compared during development. A POST with
 (`features` map including `gatewayId`, `filter: {notEssentials, plant, zone, dhw}`,
 `useCache`, `zone`) returns `data.items` plus `hasAdvancedSettings`/`hasDhw`. The item shape
