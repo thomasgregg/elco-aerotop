@@ -45,7 +45,8 @@ class ElcoCancelHolidayButton(ElcoAerotopEntity, ButtonEntity):
     def available(self) -> bool:
         """Make cancellation available only while a usable holiday exists."""
         zone = self.coordinator.data.zones.get(self._zone_number)
-        return super().available and zone is not None and current_holiday(zone) is not None
+        holiday = current_holiday(zone) if zone else None
+        return super().available and holiday is not None and not holiday.read_only
 
     @override
     async def async_press(self) -> None:

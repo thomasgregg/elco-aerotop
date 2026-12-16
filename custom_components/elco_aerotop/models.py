@@ -305,6 +305,7 @@ class NumericVariable:
             minimum=parse_number(raw.get("min")),
             maximum=parse_number(raw.get("max")),
             step=parse_number(raw.get("step")),
+            read_only=item_read_only(raw),
         )
 
     def validate(self, value: float) -> None:
@@ -332,6 +333,7 @@ class SelectVariable:
 
     value: int | None
     options: tuple[Option, ...] = ()
+    read_only: bool = False
 
     @classmethod
     def parse(cls, raw: Any) -> SelectVariable:
@@ -365,7 +367,7 @@ class SelectVariable:
                 elif isinstance(option, int | float):
                     options.append(Option(int(option), str(int(option))))
 
-        return cls(value=parsed_value, options=tuple(options))
+        return cls(value=parsed_value, options=tuple(options), read_only=item_read_only(raw))
 
     @property
     def current_label(self) -> str | None:
@@ -443,15 +445,16 @@ def galevo_item_available(item: dict[str, Any]) -> bool:
     )
 
 
-def _galevo_item_read_only(item: dict[str, Any]) -> bool:
-    return bool(item.get("readOnly") or item.get("ro"))
+def item_read_only(item: dict[str, Any] | None) -> bool:
+    """Keep explicit write restrictions independent of reading availability."""
+    return bool(item and (item.get("readOnly") or item.get("ro")))
 
 
 def galevo_item_writable(item: dict[str, Any]) -> bool:
     value = item.get("value")
     return (
         galevo_item_available(item)
-        and not _galevo_item_read_only(item)
+        and not item_read_only(item)
         and (isinstance(value, bool) or parse_number(value) is not None)
     )
 
@@ -462,6 +465,16 @@ def galevo_item_switch_value(item: dict[str, Any] | None) -> bool | None:
     return _boolean(item.get("value"))
 
 
+def galevo_writable_switch_state(item: dict[str, Any] | None) -> bool | None:
+    """Return a known switch state only if the gateway allows changes."""
+    if not item or not galevo_item_writable(item):
+        return None
+    value = item.get("value")
+    if not isinstance(value, bool) and parse_number(value) not in (0, 1):
+        return None
+    return galevo_item_switch_value(item)
+
+
 def _galevo_numeric(item: dict[str, Any] | None) -> NumericVariable:
     if not isinstance(item, dict):
         return NumericVariable(value=None)
@@ -470,21 +483,17 @@ def _galevo_numeric(item: dict[str, Any] | None) -> NumericVariable:
         minimum=parse_number(item.get("min")),
         maximum=parse_number(item.get("max")),
         step=parse_number(item.get("step")),
-        read_only=_galevo_item_read_only(item),
+        read_only=item_read_only(item),
     )
 
 
 def _galevo_zone_temperature(raw: Any, item: dict[str, Any] | None) -> NumericVariable:
     """Use the zone reading and honor write permissions from either source."""
     variable = NumericVariable.parse(raw)
-    read_only = isinstance(raw, dict) and _galevo_item_read_only(raw)
+    read_only = isinstance(raw, dict) and item_read_only(raw)
     if variable.value is None:
         variable = _galevo_numeric(item)
-    return (
-        replace(variable, read_only=True)
-        if read_only or (item and _galevo_item_read_only(item))
-        else variable
-    )
+    return replace(variable, read_only=True) if read_only or item_read_only(item) else variable
 
 
 def _galevo_select(
@@ -518,7 +527,11 @@ def _galevo_select(
         options = [
             Option(remap[option.value], option.label) for option in options if option.value in remap
         ]
-    return SelectVariable(value=value, options=tuple(options))
+    return SelectVariable(
+        value=value,
+        options=tuple(options),
+        read_only=item_read_only(item) or not galevo_item_available(item),
+    )
 
 
 def _galevo_error(item: dict[str, Any] | None) -> bool | None:
@@ -538,6 +551,7 @@ class BsbHoliday:
     changed: bool = False
     deleted: bool = False
     out_of_service: bool = False
+    read_only: bool = False
 
     @property
     def active(self) -> bool:
@@ -570,6 +584,7 @@ class BsbHoliday:
             changed=_boolean(raw.get("changed")) is True,
             deleted=_boolean(raw.get("deleted")) is True,
             out_of_service=_boolean(raw.get("osv")) is True,
+            read_only=item_read_only(raw),
         )
 
 
@@ -598,6 +613,13 @@ class PlantState:
         if self.dhw_mode.value == 3:
             return self.dhw_always_temperature
         return self.dhw_comfort_temperature
+
+    def validate_bsb_dhw_change(self, comfort: float, reduced: float, mode: int) -> None:
+        """Validate the complete BSB command while preserving locked companions."""
+        if self.dhw_mode.read_only and mode != self.dhw_mode.value:
+            raise ValueError("The hot-water mode is read-only")
+        self.dhw_comfort_temperature.validate_change(comfort)
+        self.dhw_reduced_temperature.validate_change(reduced)
 
     def galevo_dhw_temperature_change(
         self, comfort: float | None, reduced: float | None
@@ -830,7 +852,12 @@ class ZoneState:
             mode = SelectVariable(
                 value=mode.value if mode.value is not None else fallback.value,
                 options=mode.options or fallback.options,
+                read_only=mode.read_only,
             )
+        # Either source can restrict the same mode. Fallback labels or values
+        # must never override an explicit restriction on the other source.
+        if item_read_only(mod) or not galevo_item_available(mod):
+            mode = replace(mode, read_only=True)
         comfort = _galevo_zone_temperature(
             raw.get("comf"), _galevo_item(items, "ZoneComfortTemp", number)
         )

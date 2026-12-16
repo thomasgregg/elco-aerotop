@@ -6,6 +6,10 @@ Galevo lets you enter start and end dates for a plant-wide period and manage it 
 
 ## Galevo holiday controls
 
+The switch and draft dates require a writable Holiday flag with a known on or off state.
+The Holiday active sensor can still show the current state with read-only access.
+The integration checks the flag again before starting or cancelling a holiday.
+
 1. Set **Pending holiday start** and **Pending holiday end** on the device page.
 2. Turn on **Holiday** to send the dates to the gateway.
 3. Turn off **Holiday** to request cancellation of the controller's holiday.

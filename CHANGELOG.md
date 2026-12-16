@@ -2,6 +2,16 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.16b11
+
+- Respect read-only flags on Galevo and BSB heating and hot-water controls,
+  holidays and individual BSB settings. Keep readings and independently writable targets
+  available when a mode is locked.
+- Block commands after a reload when the gateway reports an unrecognized
+  controller family. Older gateways that omit the family keep their existing behavior.
+- Add [discovery regression tests](https://github.com/thomasgregg/elco-aerotop/issues/46)
+  for offline upgrades, two gateways, permission changes and controller replacement.
+
 ## 0.5.16b10
 
 - Fix local rejection of Galevo hot-water boost when the controller lists both

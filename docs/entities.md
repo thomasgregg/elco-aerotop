@@ -23,6 +23,18 @@ Home Assistant device, with entities selected from its reported capabilities.
   Dedicated sensors show plant mode, hot-water operation, and the stored hot-water target.
   With an EM20 energy manager, Galevo also reports [heat-pump status](#galevo-heat-pump-status-with-em20).
 
+### Read-only access
+
+When a gateway marks a heating or hot-water mode as read-only, Home Assistant
+can still show the current mode through the thermostat or sensors. An independently
+writable temperature remains adjustable. If the water heater has no permitted actions,
+it becomes unavailable while its separate temperature sensors continue to report data.
+
+A read-only BSB setting can appear as a sensor without creating a matching control.
+Previously confirmed controls retain their registry entries when permissions change.
+The integration checks permissions again before sending changes. An explicitly
+unrecognized controller family blocks commands, including after reload.
+
 ## Reading the tables
 
 - `<device>` is Home Assistant's generated slug for ELCO Aerotop plus the gateway ID.

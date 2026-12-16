@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 from .const import GALEVO_WRITES_ENABLED, SYSTEM_TYPE_GALEVO
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
-from .models import galevo_item_switch_value, galevo_item_writable
+from .models import galevo_item_switch_value, galevo_item_writable, galevo_writable_switch_state
 
 
 class ElcoGalevoItemSwitch(ElcoAerotopEntity, SwitchEntity):
@@ -81,7 +81,8 @@ class ElcoGalevoHolidaySwitch(ElcoAerotopEntity, SwitchEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and self.is_on is not None
+        item = self.coordinator.data.discovery.system_item("Holiday")
+        return super().available and galevo_writable_switch_state(item) is not None
 
     @property
     @override
@@ -132,6 +133,6 @@ def _create_entities(
             and galevo_item_switch_value(item) is not None
         ):
             entities.append(ElcoGalevoItemSwitch(coordinator, item_id, key))
-    if galevo_item_switch_value(coordinator.data.discovery.system_item("Holiday")) is not None:
+    if galevo_writable_switch_state(coordinator.data.discovery.system_item("Holiday")) is not None:
         entities.append(ElcoGalevoHolidaySwitch(coordinator))
     async_add_entities(entities)

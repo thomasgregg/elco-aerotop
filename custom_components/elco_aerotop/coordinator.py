@@ -79,6 +79,8 @@ from .models import (
     galevo_item_available,
     galevo_item_switch_value,
     galevo_item_writable,
+    galevo_writable_switch_state,
+    item_read_only,
 )
 from .operating_status import DHW_ADDRESS, STATUS_ADDRESS, ControllerStatus, controller_status
 from .pressure import PRESSURE_INPUTS, needs_pressure_check, pressure_evidence
@@ -1541,6 +1543,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
     def _check_command_allowed(self) -> None:
         if self.inventory_status == "controller_changed":
             raise ElcoResponseError("Controller family changed. Reload the integration.")
+        if self._system_type() not in (None, SYSTEM_TYPE_BSB, SYSTEM_TYPE_GALEVO):
+            raise ElcoResponseError("Unsupported controller family")
         if self.unloading:
             raise ElcoResponseError("The integration is unloading")
         if remaining := self._gateway_backoff():
@@ -1766,6 +1770,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     point = before.get(address)
                     if not isinstance(point, dict):
                         raise HomeAssistantError(f"{description} is unavailable")
+                    if item_read_only(point):
+                        raise HomeAssistantError(f"{description} is read-only")
 
                     ambiguous_error: ElcoApiError | None = None
                     try:
@@ -1957,6 +1963,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     new_mode = plant.dhw_mode.value if mode is None else mode
                     if new_comfort is None or new_reduced is None or new_mode is None:
                         raise HomeAssistantError("Remocon did not return complete DHW settings")
+                    plant.validate_bsb_dhw_change(new_comfort, new_reduced, new_mode)
                     write_failure = await self._async_write_with_reconciliation(
                         write=lambda: self.api.async_set_dhw(
                             plant,
@@ -2021,6 +2028,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         async def write(data: ElcoData) -> None:
             nonlocal expected, changed_mode
             plant = data.plant
+            if mode is not None and mode != plant.dhw_mode.value and plant.dhw_mode.read_only:
+                raise ValueError("The hot-water mode is read-only")
             write_comfort, write_reduced = comfort, reduced
             if comfort is not None or reduced is not None:
                 # Scheduled comfort and Always Active share the comfort argument
@@ -2317,9 +2326,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
 
         async def write(data: ElcoData) -> None:
             nonlocal previously_active
-            previously_active = galevo_item_switch_value(data.discovery.system_item("Holiday"))
-            if previously_active is None:
-                raise ValueError("Remocon did not report the current holiday state")
+            previously_active = self._writable_holiday_state(data)
             await self.api.async_set_galevo_holiday(start=start_iso, end=end_iso)
 
         def matches(data: ElcoData) -> bool:
@@ -2343,15 +2350,27 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             matches,
         )
 
+    @staticmethod
+    def _writable_holiday_state(data: ElcoData) -> bool:
+        active = galevo_writable_switch_state(data.discovery.system_item("Holiday"))
+        if active is None:
+            raise ValueError("Remocon did not confirm a writable holiday setting")
+        return active
+
     async def async_reset_galevo_holiday(self) -> None:
         """Cancel a controller holiday and confirm the result."""
         if not GALEVO_WRITES_ENABLED:
             raise HomeAssistantError("Galevo holiday writes are disabled")
+
+        async def cancel(data: ElcoData) -> None:
+            self._writable_holiday_state(data)
+            await self.api.async_reset_galevo_holiday(
+                now=self._local_now().replace(tzinfo=None, microsecond=0).isoformat(),
+            )
+
         await self._async_galevo_command(
             "Holiday cancellation",
-            lambda _: self.api.async_reset_galevo_holiday(
-                now=self._local_now().replace(tzinfo=None, microsecond=0).isoformat(),
-            ),
+            cancel,
             lambda data: galevo_item_switch_value(data.discovery.system_item("Holiday")) is False,
         )
 
@@ -2395,6 +2414,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 async with self._command_gateway_access():
                     fresh = await self._async_fresh_data([zone_number])
                     zone = fresh.zones[zone_number]
+                    if zone.mode.read_only:
+                        raise ValueError("The zone mode is read-only")
                     write_failure = await self._async_write_with_reconciliation(
                         write=lambda: self.api.async_set_zone_mode(
                             fresh.plant,
@@ -2442,7 +2463,11 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 async with self._command_gateway_access():
                     fresh = await self._async_fresh_data([zone_number])
                     zone = fresh.zones[zone_number]
+                    if zone.mode.read_only and zone.mode.value != ZONE_MODE_AUTOMATIC:
+                        raise ValueError("The zone mode is read-only")
                     current = current_holiday(zone)
+                    if current and current.read_only:
+                        raise ValueError("The current holiday is read-only")
                     raw_holidays = zone.raw.get("holidays")
                     if not isinstance(raw_holidays, list):
                         raise HomeAssistantError("Holiday periods are unavailable")
@@ -2487,6 +2512,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     holiday = current_holiday(zone)
                     if holiday is None:
                         raise HomeAssistantError("No current holiday to cancel")
+                    if holiday.read_only:
+                        raise ValueError("The current holiday is read-only")
                     write_failure = await self._async_write_with_reconciliation(
                         write=lambda: self.api.async_cancel_zone_holiday(fresh.plant, zone),
                         reconcile=lambda: self._async_fresh_data([zone_number]),

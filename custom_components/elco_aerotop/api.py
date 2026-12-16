@@ -74,6 +74,7 @@ from .const import (
     SAVE_DHW_PATH,
     SET_DATA_PATH,
     SET_TEMPERATURE_PATH,
+    SYSTEM_TYPE_BSB,
     SYSTEM_TYPE_GALEVO,
     USER_AGENT,
 )
@@ -92,6 +93,7 @@ from .models import (
     controller_system_type,
     galevo_item_available,
     galevo_item_writable,
+    item_read_only,
     parse_number,
 )
 
@@ -246,6 +248,8 @@ class ElcoApiClient:
         """Reject controller-family write paths that are not verified for this gateway."""
         if self.system_type == SYSTEM_TYPE_GALEVO:
             raise ValueError("This control is not yet supported for Galevo gateways")
+        if self.system_type not in (None, SYSTEM_TYPE_BSB):
+            raise ValueError("Unsupported controller family")
 
     @property
     def _json_headers(self) -> dict[str, str]:
@@ -1065,6 +1069,8 @@ class ElcoApiClient:
         """Apply one DHW operation or setpoint command without partial updates."""
         self._require_galevo_writes()
         if mode is not None and mode != plant.dhw_mode.value:
+            if plant.dhw_mode.read_only:
+                raise ValueError("The hot-water mode is read-only")
             if comfort is not None or reduced is not None:
                 raise ValueError("Change Galevo DHW mode and temperature separately")
             if mode not in {option.value for option in plant.dhw_mode.options}:
@@ -1466,6 +1472,8 @@ class ElcoApiClient:
             raise ValueError(f"BSB address {address or '<missing>'} is not writable")
         if not bsb_point_available(point):
             raise ValueError(f"BSB address {address} is unavailable")
+        if item_read_only(point):
+            raise ValueError(f"BSB address {address} is read-only")
         if isinstance(value, bool) or not isinstance(value, int | float):
             raise ValueError("BSB value must be numeric")
         if not isfinite(value):
@@ -1610,8 +1618,8 @@ class ElcoApiClient:
             return
         self._require_supported_system()
         comfort_variable, reduced_variable = zone.temperature_variables(cooling=cooling)
-        comfort_variable.validate(comfort)
-        reduced_variable.validate(reduced)
+        comfort_variable.validate_change(comfort)
+        reduced_variable.validate_change(reduced)
         if cooling and comfort > reduced:
             raise ValueError("Cooling comfort temperature cannot exceed reduced temperature")
         if not cooling and comfort < reduced:
@@ -1646,8 +1654,7 @@ class ElcoApiClient:
             )
             return
         self._require_supported_system()
-        plant.dhw_comfort_temperature.validate(comfort)
-        plant.dhw_reduced_temperature.validate(reduced)
+        plant.validate_bsb_dhw_change(comfort, reduced, mode)
         allowed_modes = {option.value for option in plant.dhw_mode.options}
         if allowed_modes and mode not in allowed_modes:
             raise ValueError(f"Unsupported DHW mode: {mode}")
@@ -1672,6 +1679,8 @@ class ElcoApiClient:
         mode: int,
     ) -> None:
         """Write a heating-zone mode while preserving required plant values."""
+        if zone.mode.read_only:
+            raise ValueError("The zone mode is read-only")
         if self.system_type == SYSTEM_TYPE_GALEVO:
             allowed_modes = {option.value for option in zone.mode.options}
             if mode not in allowed_modes:
@@ -1753,6 +1762,8 @@ class ElcoApiClient:
     ) -> None:
         """Create or update Remocon's current holiday and force Automatic mode."""
         self._require_supported_system()
+        if zone.mode.read_only and zone.mode.value != ZONE_MODE_AUTOMATIC:
+            raise ValueError("The zone mode is read-only")
         if starts_at.tzinfo is None or starts_at.utcoffset() is None:
             raise ValueError("Holiday start time must include a time zone")
         if ends_on < starts_at.date():

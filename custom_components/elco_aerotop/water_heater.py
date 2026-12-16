@@ -51,6 +51,8 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
 
     @property
     def operation_list(self) -> list[str]:
+        if self.coordinator.data.plant.dhw_mode.read_only:
+            return []
         return list(dhw_operations(self.coordinator.data.plant.dhw_mode))
 
     @property
@@ -65,7 +67,7 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
             return features
 
         operations = self.operation_list
-        target_ready = scheduled_ready
+        target_ready = scheduled_ready and not plant.dhw_comfort_temperature.read_only
         if self.coordinator.use_schedule_aware_dhw:
             target_ready = (
                 editable_dhw_target_route(self.coordinator.data, dt_util.now()) is not None

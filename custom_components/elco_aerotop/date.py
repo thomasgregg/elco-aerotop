@@ -12,10 +12,11 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.util import dt as dt_util
 
 from .const import GALEVO_WRITES_ENABLED, SYSTEM_TYPE_GALEVO
+from .control_mapping import ZONE_MODE_AUTOMATIC
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
 from .holiday import current_holiday, has_holiday_source
-from .models import galevo_item_switch_value
+from .models import galevo_writable_switch_state
 
 
 class ElcoHolidayUntilDate(ElcoAerotopEntity, DateEntity):
@@ -26,6 +27,17 @@ class ElcoHolidayUntilDate(ElcoAerotopEntity, DateEntity):
     def __init__(self, coordinator: ElcoDataUpdateCoordinator, zone_number: int) -> None:
         super().__init__(coordinator, "holiday_until", zone_number=zone_number)
         self._zone_number = zone_number
+
+    @property
+    @override
+    def available(self) -> bool:
+        zone = self.coordinator.data.zones.get(self._zone_number)
+        if not super().available or zone is None or not has_holiday_source(zone):
+            return False
+        holiday = current_holiday(zone)
+        return (holiday is None or not holiday.read_only) and (
+            not zone.mode.read_only or zone.mode.value == ZONE_MODE_AUTOMATIC
+        )
 
     @property
     @override
@@ -59,6 +71,11 @@ class ElcoGalevoHolidayDate(ElcoAerotopEntity, DateEntity):
         super().__init__(coordinator, f"holiday_{boundary}")
         self._boundary = boundary
         self._attr_icon = "mdi:calendar-start" if boundary == "start" else "mdi:calendar-end"
+
+    @property
+    def available(self) -> bool:
+        item = self.coordinator.data.discovery.system_item("Holiday")
+        return super().available and galevo_writable_switch_state(item) is not None
 
     @property
     @override
@@ -96,7 +113,8 @@ def _create_entities(
     if (
         GALEVO_WRITES_ENABLED
         and coordinator.data.discovery.system_type == SYSTEM_TYPE_GALEVO
-        and galevo_item_switch_value(coordinator.data.discovery.system_item("Holiday")) is not None
+        and galevo_writable_switch_state(coordinator.data.discovery.system_item("Holiday"))
+        is not None
     ):
         entities.extend(
             ElcoGalevoHolidayDate(coordinator, boundary) for boundary in ("start", "end")

@@ -258,6 +258,37 @@ async def test_debug_log_does_not_include_gateway_or_response_details(caplog):
     assert "PRIVATE_SAMPLE_NAME" not in caplog.text
 
 
+async def test_read_only_modes_never_reach_transport_but_temperature_can_change():
+    client, session = _client(FakeResponse(json_data={"success": True}))
+    items = {
+        "DhwMode:0": {"value": 2, "options": [0, 1, 2], "readOnly": True},
+        "DhwTemp:0": {"value": 55},
+        "ZoneMode:1": {"value": 3, "ro": True},
+    }
+    plant = PlantState.from_galevo(items)
+    zone = ZoneState.from_galevo(1, {"mod": {"value": 3, "allowedOptions": [2, 3]}}, items)
+    assert zone.mode.options
+    with pytest.raises(ValueError, match="read-only"):
+        await client.async_set_zone_mode(plant, zone, mode=3)
+    with pytest.raises(ValueError, match="read-only"):
+        await client.async_set_galevo_dhw_settings(plant, comfort=None, reduced=None, mode=0)
+    assert not session.calls
+    await client.async_set_galevo_dhw_settings(
+        plant, comfort=54, reduced=None, mode=plant.dhw_mode.value
+    )
+    assert len(session.calls) == 1
+    assert session.calls[0][1].endswith("/dhwTemp")
+
+
+@pytest.mark.parametrize("family, reason", [(5, "read-only"), (99, "Unsupported controller")])
+async def test_restricted_bsb_point_never_reaches_transport(family, reason):
+    client, session = _client(family=family)
+    point = {"address": "2950646", "valueAsNumber": 1.2, "readOnly": True}
+    with pytest.raises(ValueError, match=reason):
+        await client.async_write_bsb_point(point, 1.3)
+    assert not session.calls
+
+
 async def test_zone_off_and_current_mode_have_distinct_wire_meanings(monkeypatch):
     monkeypatch.setattr(api_module, "GALEVO_WRITES_ENABLED", True)
     client, session = _client(FakeResponse(json_data={"success": True}))

@@ -89,11 +89,16 @@ class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
 
     @property
     def preset_modes(self) -> list[str]:
+        if self._zone.mode.read_only:
+            return []
         return list(zone_presets(self._zone.mode))
 
     @property
     def hvac_modes(self) -> list[HVACMode]:
         """Expose cool when the controller selects cooling setpoints."""
+        if self._zone.mode.read_only:
+            current = self.hvac_mode
+            return [current] if current is not None else []
         return [
             HVACMode(mode) for mode in zone_hvac_modes(self._zone.mode, cooling=self._is_cooling)
         ]

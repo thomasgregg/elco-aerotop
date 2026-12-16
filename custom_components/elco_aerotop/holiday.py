@@ -18,6 +18,8 @@ def current_holiday_slot(holidays: list[Any]) -> dict[str, Any] | None:
         if isinstance(raw, dict) and (period := BsbHoliday.parse(raw)) and period.active:
             if period.index is not None and slot_index_count(holidays, period.index) > 1:
                 raise ValueError("Holiday slot index is ambiguous")
+            if period.read_only:
+                raise ValueError("The current holiday is read-only")
             return raw
     return None
 

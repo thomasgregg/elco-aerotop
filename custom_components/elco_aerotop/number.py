@@ -21,7 +21,7 @@ from .const import (
 )
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
-from .models import ElcoData, NumericVariable, galevo_item_writable
+from .models import ElcoData, NumericVariable, galevo_item_writable, item_read_only
 
 
 class ElcoTemperatureNumber(ElcoAerotopEntity, NumberEntity):
@@ -70,6 +70,7 @@ class ElcoTemperatureNumber(ElcoAerotopEntity, NumberEntity):
         return (
             super().available
             and self.native_value is not None
+            and not self._variable.read_only
             and (self._available_fn is None or self._available_fn(self.coordinator.data))
         )
 
@@ -122,7 +123,8 @@ class ElcoBsbNumber(ElcoAerotopEntity, NumberEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and self.native_value is not None
+        point = self.coordinator.data.discovery.bsb_points.get(self._spec.address)
+        return super().available and self.native_value is not None and not item_read_only(point)
 
     async def async_set_native_value(self, value: float) -> None:
         await self.coordinator.async_set_bsb_number(self._spec.key, value)
@@ -331,7 +333,7 @@ def _create_entities(
     if coordinator.data.zones and coordinator.data.discovery.system_type != SYSTEM_TYPE_GALEVO:
         for spec in BSB_NUMBER_CONTROL_SPECS.values():
             number = ElcoBsbNumber(coordinator, spec)
-            if number.confirmed("number", number.native_value is not None, address=spec.address):
+            if number.confirmed("number", number.available, address=spec.address):
                 entities.append(number)
     # Galevo data-item numbers (flow temperatures/offsets); item-gated so
     # only what the plant advertises as writable gets an entity.

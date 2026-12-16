@@ -35,6 +35,22 @@ async def test_bsb_snapshot_requires_plant_on_first_zone(client):
         await client.async_get_data([1])
 
 
+@pytest.mark.parametrize("flag", ["ro", "readOnly"])
+async def test_read_only_holiday_remains_visible_but_cannot_be_edited(client, flag):
+    client._post_set_data = AsyncMock()
+    slot = {"index": 0, "from": "2027-01-03", "to": "2027-01-06", flag: True}
+    zone = ZoneState.parse(1, {"holidays": [slot]})
+    plant = PlantState.parse({})
+    assert zone.holidays[0].active
+    with pytest.raises(ValueError, match="read-only"):
+        await client.async_cancel_zone_holiday(plant, zone)
+    with pytest.raises(ValueError, match="read-only"):
+        await client.async_set_zone_holiday(
+            plant, zone, starts_at=datetime(2027, 1, 3, tzinfo=UTC), ends_on=date(2027, 1, 7)
+        )
+    client._post_set_data.assert_not_awaited()
+
+
 @pytest.mark.parametrize("action", ["set", "cancel"])
 async def test_holiday_write_uses_same_valid_slot_as_display(client, action):
     client._post_set_data = AsyncMock()

@@ -16,7 +16,7 @@ from .const import GALEVO_PLANT_MODE_WRITE_ENABLED, GALEVO_WRITES_ENABLED, SYSTE
 from .control_mapping import dhw_modes_are_mapped, zone_modes_are_mapped
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
-from .models import bsb_point_available, bsb_point_value, galevo_item_writable
+from .models import bsb_point_available, bsb_point_value, galevo_item_writable, item_read_only
 
 
 class ElcoDhwModeSelect(ElcoAerotopEntity, SelectEntity):
@@ -31,6 +31,8 @@ class ElcoDhwModeSelect(ElcoAerotopEntity, SelectEntity):
 
     @property
     def options(self) -> list[str]:
+        if self.coordinator.data.plant.dhw_mode.read_only:
+            return []
         return [option.label for option in self.coordinator.data.plant.dhw_mode.options]
 
     @property
@@ -57,6 +59,8 @@ class ElcoZoneModeSelect(ElcoAerotopEntity, SelectEntity):
 
     @property
     def options(self) -> list[str]:
+        if self.coordinator.data.zones[self._zone_number].mode.read_only:
+            return []
         return [
             option.label for option in self.coordinator.data.zones[self._zone_number].mode.options
         ]
@@ -225,6 +229,11 @@ class ElcoHolidayOperatingLevelSelect(ElcoAerotopEntity, SelectEntity):
         super().__init__(coordinator, "holiday_operating_level", zone_number=1)
 
     @property
+    def available(self) -> bool:
+        point = self.coordinator.data.discovery.bsb_points.get(HOLIDAY_OPERATING_LEVEL_ADDRESS)
+        return super().available and not item_read_only(point)
+
+    @property
     def current_option(self) -> str | None:
         point = self.coordinator.data.discovery.bsb_points.get(HOLIDAY_OPERATING_LEVEL_ADDRESS)
         if bsb_point_available(point) and (option := holiday_level_option(bsb_point_value(point))):
@@ -278,7 +287,9 @@ def _create_entities(
     if 1 in coordinator.data.zones and not galevo:
         holiday = ElcoHolidayOperatingLevelSelect(coordinator)
         if holiday.confirmed(
-            "select", holiday.current_option is not None, address=HOLIDAY_OPERATING_LEVEL_ADDRESS
+            "select",
+            holiday.available and holiday.current_option is not None,
+            address=HOLIDAY_OPERATING_LEVEL_ADDRESS,
         ):
             entities.append(holiday)
     async_add_entities(entities)
