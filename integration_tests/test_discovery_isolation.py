@@ -1,12 +1,12 @@
 """Exercise upgrades, permissions and discovery boundaries in the HA registry."""
 
-import asyncio
 from copy import deepcopy
 from datetime import timedelta
 
 import pytest
 from homeassistant.components.climate.const import ClimateEntityFeature
 from homeassistant.components.water_heater import WaterHeaterEntityFeature
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
@@ -58,6 +58,15 @@ def _gateway(monkeypatch, gateway, *, em20=True):
 
     api.async_get_galevo_data.side_effect = snapshot
     return api, items, raw
+
+
+async def _start_pair(hass, first, second):
+    # HA starts all registered entries concurrently during component setup.
+    # Requesting individual setups as well can race that initial load.
+    assert await async_setup_component(hass, DOMAIN, {})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert first.state is second.state is ConfigEntryState.LOADED
+    assert first.runtime_data.api is not second.runtime_data.api
 
 
 @pytest.mark.parametrize("flag", ["ro", "readOnly"])
@@ -118,8 +127,7 @@ async def test_two_galevo_entries_isolate_options_and_permissions(hass, monkeypa
             er.async_get(hass).async_get_or_create(
                 "binary_sensor", DOMAIN, f"{gateway}_dhw_charging"
             )
-    await asyncio.gather(*(hass.config_entries.async_setup(e.entry_id) for e in (first, second)))
-    await hass.async_block_till_done(wait_background_tasks=True)
+    await _start_pair(hass, first, second)
 
     def state(domain, key, gateway=other):
         return hass.states.get(_row(hass, domain, key, gateway).entity_id)
@@ -294,7 +302,7 @@ async def test_two_bsb_gateways_keep_metering_and_permissions_separate(hass, mon
     second_api.async_get_data.side_effect = lambda *args, **kwargs: ElcoData(
         other, PlantState.parse(plant), {1: ZoneState.parse(1, zone)}
     )
-    await asyncio.gather(setup(hass, first), setup(hass, second))
+    await _start_pair(hass, first, second)
     meter = _row(hass, "sensor", key)
     assert meter and meter.config_entry_id == first.entry_id
     assert not _row(hass, "sensor", key, other)
