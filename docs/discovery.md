@@ -8,17 +8,30 @@ entities can recover after a missing reading.
 
 ## Captured data
 
-Home Assistant diagnostics include the gateway's `Features` response, plant metadata and status,
-controller errors, supported weekly programs, probe status, and an inventory of observed JSON
-paths and value types in `response_schema`.
+Diagnostics contain selected feature flags, normalized readings, permission flags, controller
+error codes and probe results. Unknown vendor fields, owner details, device and zone names,
+raw snapshots, program times and the former `response_schema` inventory are omitted.
 
 | Source | BSB | Galevo |
 |---|---|---|
-| Plant and zones | `PlantHomeBsb/GetData` snapshots and optional system data items | Mobile `dataItems` and per-zone responses |
-| Weekly programs | `PlantTimeProgBsb/GetData` | Mobile `timeProgs` |
-| Controller details | Plant-owner payload, maintenance, automated monitoring, `bsbPlantData`, and boiler details | Mobile menu items and bus device inventory |
-| Energy | Cloud metering, cumulative controller totals, and ten fixed annual records when returned | Heating, hot-water, and cooling consumption series, plus the previous-year estimate from supported web metering |
-| Extra datapoints | Isolated, allowlisted groups for heating-circuit settings, line 7000 messages, and heat-pump data | Returned mobile fields and feature-selected menu items |
+| Plant and zones | Core plant and zone data, optional system items | Mobile data items and zone readings |
+| Weekly programs | On-demand checks only | Hot-water program in normal operation, other checks on demand |
+| Controller health | Line 7000 maintenance, automated monitoring and boiler details | Menu readings and bus inventory |
+| Energy | Controller totals, counters and annual records where supported | Consumption series and previous-year web metering where supported |
+
+### Schedule checks
+
+Only Galevo needs the hot-water program during regular discovery. It also checks the program
+before a schedule-aware edit. Other weekly programs are requested only when you download
+diagnostics. `schedule_checks` reports whether a heating, cooling or BSB hot-water request
+returned a structured response. A `received` response can be empty. It does not establish
+that a particular period is active. The checks never set temperatures or replace the live program.
+
+All checks share four seconds. A busy gateway, failed refresh, unknown controller or rate
+limit can leave some or all checks out of the report. An error stops further requests.
+The optional RVS61 pressure check has its own limits.
+
+### Background readings
 
 BSB heat pumps (`systemType: 5`, `hpSys: true`) probe the five generator measurements
 as one read-only batch after the core snapshot. Until one reading is usable, the
@@ -30,7 +43,7 @@ cannot keep stale values alive.
 
 Galevo plants with `data.discovery.features.hasEm20: true` also read a five-item status
 batch after regular core polling. Returned items appear in `data.discovery.menu_items`
-alongside the slower settings catalog. Check keys `337`, `340`, `341`, `348`, and `349`.
+alongside gateway signal (119) and online outdoor temperature (130). Check keys `337`, `340`, `341`, `348`, and `349`.
 A missing key means the item was omitted or the status read did not complete. A returned
 item can still be marked unavailable or hold a value the integration cannot use.
 See the [EM20 protocol notes](protocol.md#optional-read-only-discovery).
@@ -53,18 +66,16 @@ queried on BSB heat pumps independently of that flag too. Look for the returned 
 `data.discovery.bsb_points` and the four group outcomes under
 `data.discovery.probe_status`. [Counter addresses and validation](protocol.md#bsb-generator-counters-and-metering)
 
-The diagnostic export redacts Galevo bus-device
-serials, including the vendor's `sn` field.
+The export includes only the bus-device count. The local bus inventory sensor is unchanged.
 
 Galevo publishes its other optional data before attempting web metering. This read follows
 the deferred discovery schedule and contributes only the estimated factor and year. The
 `metering` probe status records failures or missing full-year coverage independently of
 the gateway's current heating and hot-water readings.
 
-The diagnostics implementation recursively redacts configured credentials and gateway IDs,
-common identity and location fields, serial numbers, technician details, and matching identifiers
-embedded in object keys. Arrays longer than 100 items are truncated in the value snapshot; the
-schema inventory is generated before truncation so keys in later items are still represented.
+The export includes only selected technical fields. It masks configured credentials and
+identifiers in strings and limits long arrays to 100 items. Earlier downloads and logs are
+unaffected. Review them separately before sharing.
 
 ## Contributing a gateway fixture
 

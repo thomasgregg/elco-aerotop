@@ -82,7 +82,7 @@ In **Edit card → Diagram appearance → Heat pump symbol**, choose **Fan** (de
 | **Generator counters** | Optional compressor and backup-heater runtime in hours and start counts, cumulative heat and input energy, and accumulated performance factor when the gateway supplies them. | See EM20 status and energy history below. |
 | **Heat-pump operating status** | [Controller status (8006) and domestic hot-water output Q3 (8820)](docs/entities.md#bsb-operating-status), when supplied. Both follow the normal polling interval and manual Refresh. Home Assistant Recorder provides entity history when enabled. | With an EM20 energy manager, shows heat-pump mode (including sampled defrost), electric backup heater status, heat-pump flow and outside air temperatures, and a fallback for heating-circuit flow temperature. |
 | **Energy history** | Optional annual history for energy used and delivered, cooling, and performance factor. | Heating, hot-water, and cooling consumption for four periods, plus an estimated seasonal performance factor (SPF) for the previous calendar year when Remocon provides complete metering data. |
-| **Weekly programs** | Read-only schedule data in diagnostics. | Read-only schedule data in diagnostics. |
+| **Weekly programs** | Check schedule responses on diagnostic download. | The hot-water program drives the active target. Diagnostics can check heating and cooling schedules. |
 | **Controller diagnostics** | Controller faults, maintenance, appliance health, and supported BSB datapoints. | Controller faults, bus device inventory, gateway signal level, and supported Remocon data items. |
 
 Both families provide current readings such as temperatures, pressure, flow, heat demand, and
@@ -182,7 +182,7 @@ read-only discovery for:
 
 - plant and gateway information, live connectivity/status, and owner metadata;
 - heating, hot-water, zone, and controller-bus values;
-- schedules and holiday periods;
+- the Galevo hot-water program and holiday periods,
 - errors, maintenance messages, and appliance-health information; and
 - metering and historical energy records.
 
@@ -201,15 +201,15 @@ read-only review of older entries in the integration diagnostics.
 
 All runtime data comes from structured JSON endpoints; rendered web pages are not scraped. The
 integration also avoids scanning arbitrary controller addresses because unsupported BSB requests
-can delay a gateway. New response fields are captured in redacted diagnostics and become entities
-only after their meaning, unit, and availability behavior have been verified.
+can delay a gateway. New fields become entities only after their meaning, unit and availability
+behavior have been verified.
 
 For endpoint coverage, maintenance and energy implementation details, and the anonymized fixture
 workflow, see [Gateway discovery and anonymized fixtures](docs/discovery.md).
 
 ## Installation
 
-### Upgrading from 0.5.15
+### Upgrading from 0.5.15 or 0.5.16
 
 Update the integration, restart Home Assistant and reload the dashboard. Keep your
 existing entries and cards. Entity IDs, custom names and disabled settings carry over.
@@ -296,7 +296,7 @@ Galevo offers the following options when supported. Both are off by default.
 The polling interval controls the normal plant, zone, and system-item refresh, including **Plant status**,
 **Gateway online**, **Controller error**, and **Controller error count**. Press **Refresh** to
 check for new or cleared warnings before the next scheduled poll. The slower read-only
-discovery families—schedules, maintenance, automated monitoring, controller diagnostics, and
+discovery tasks for the Galevo hot-water program, maintenance, monitoring, controller readings and
 energy history—run once in the background after setup and then approximately every 60 minutes.
 Their cadence is calculated from the selected polling interval, so choosing a shorter normal poll
 does not make these controller-heavy requests run unnecessarily often, and the one-hour default
@@ -408,7 +408,7 @@ off-season comfort controls keep their IDs and appear as unavailable.
 - On BSB heat pumps, a separate read checks the five generator measurements. Once the gateway
   supplies a usable value, this batch runs after regular polls. Each sensor appears on its
   first valid reading. See [live generator readings](docs/entities.md#bsb-live-generator-readings).
-- Schedules, maintenance, monitoring, other BSB diagnostics, and energy history refresh in a deferred
+- The Galevo hot-water schedule, maintenance, monitoring and energy history refresh in a deferred
   background cycle approximately every 60 minutes, independently of the selected normal polling
   interval. Their first deferred refresh starts after the first successful core snapshot, including
   when that snapshot follows a failed poll.
@@ -457,18 +457,22 @@ off-season comfort controls keep their IDs and appear as unavailable.
 
 ## Diagnostics and privacy
 
-Home Assistant diagnostics are available from the integration's device page. The export includes
-an anonymized data snapshot, endpoint availability, and a `response_schema` map containing every
-observed key path and value type. It redacts the configured email, password, gateway ID, common
-identity/location fields, serial numbers, technician details, and identifiers embedded in object
-keys. Long arrays are bounded to keep the diagnostic file manageable.
+Choose **Download diagnostics** on the integration entry to review readings, supported
+features, read-only flags, endpoint status and the [entity review](docs/entities.md#discovery-and-upgrades).
+The export omits raw responses, account details, zone labels, holiday dates and weekly
+time windows. Your entities, calendars and automations continue to use their existing data.
+
+Downloading diagnostics can check whether the gateway responds to weekly program requests.
+The checks share a four-second budget and skip busy or rate-limited gateways. The separate
+[RVS61 pressure check](docs/protocol.md#rvs61-pressure-diagnostics) still runs only on eligible
+installations. See [gateway discovery](docs/discovery.md) for what each check returns.
 
 Remocon credentials are stored in the Home Assistant config entry and are only sent to the
 configured Remocon service. Each entry uses its own cookie session, preventing authentication
 cookies from being shared between configured accounts.
 
-The anonymizer is deliberately defensive, but Remocon is undocumented and may introduce a new
-identity field. Before sharing diagnostics publicly, inspect the file and remove anything you
+The export still includes system characteristics and temperatures. Before sharing diagnostics
+publicly, inspect the file and remove anything you
 consider personal. The project accepts anonymized diagnostics as test fixtures only after review.
 
 ## Troubleshooting

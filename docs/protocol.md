@@ -14,7 +14,7 @@ issue.
 
 Each Home Assistant config entry owns an isolated cookie session. Core reads can
 reauthenticate once after HTTP 401, HTTP 403 or a login-page response. Optional service
-requests leave the core session intact. Repeated 403 responses on boiler, maintenance
+requests leave the core session intact. Repeated 403 responses on boiler data
 and automated monitoring cause a seven-day pause per endpoint. The status describes
 the response and makes no assumption about the account role or installed equipment.
 
@@ -43,8 +43,8 @@ The integration reads `data.plant.systemType` to select the snapshot for each ga
 | BSB (`5`) | `POST /R2/PlantHomeBsb/GetData/{gateway}`. Each request selects a zone and requests the needed plant and zone blocks. |
 | Galevo (`3`) | Mobile `dataItems/get` and `GET /api/v2/remote/zones/{gateway}/{zone}` for each configured zone. |
 
-Commands start with uncached state. Redacted Home Assistant diagnostics include the `Features`
-response and the current family's snapshot data for schema inspection.
+Commands start with uncached state. Home Assistant diagnostics include selected feature flags,
+readings, permissions and probe status. The raw responses stay out of the export.
 
 ## Optional read-only discovery
 
@@ -64,15 +64,13 @@ results if it finishes after a newer poll.
 | Controller errors | Both | `GET /api/v2/busErrors?gatewayId={gateway}&blockingOnly=False&culture=en-US` |
 | System data items | BSB | `POST /api/v2/remote/dataItems/{gateway}/get?umsys=si`. Galevo uses this endpoint for its core snapshot. |
 | Plant owner metadata | BSB | `GET /R2/PlantData/GetUserData?id={gateway}` |
-| Native BSB plant snapshot | BSB | `GET /api/v2/remote/bsbPlantData/{gateway}` |
-| Time programs | BSB | `POST /R2/PlantTimeProgBsb/GetData/{gateway}` with a program-ID filter |
-| Web metering | Both, if advertised | `POST /R2/PlantMetering/GetData/{gateway}` |
-| Maintenance | BSB | `GET /R2/PlantData/GetMaintenanceData?id={gateway}` |
+| Time programs on diagnostic download | BSB | `POST /R2/PlantTimeProgBsb/GetData/{gateway}` with a program-ID filter |
+| Web metering | Galevo, if advertised | `POST /R2/PlantMetering/GetData/{gateway}` |
 | Automated monitoring | BSB | `GET /R2/AutomatedMonitoring/GetDrawerData/{gateway}` |
 | Appliance data | BSB | `GET /R2/PlantData/GetBsbBoilerData?id={gateway}` |
 | Controller datapoints | BSB | `GET /R2/PlantMenuBsb/ReadDataPoints/{gateway}?addresses=...` |
 | Mobile menu items | Galevo | `GET /api/v2/menuItems/{gateway}?menuItems={id}` |
-| Time programs | Galevo | `GET /api/v2/remote/timeProgs/{gateway}/{programId}` |
+| Hot-water program and on-demand schedule checks | Galevo | `GET /api/v2/remote/timeProgs/{gateway}/{programId}` |
 | Bus inventory | Galevo | `GET /api/v2/remote/plants/{gateway}/busDevices` |
 | Consumption series | Galevo | `GET /api/v2/remote/reports/{gateway}/consSequencesApi8?usages=Ch,Dhw,Cooling&hasSlp=false` |
 
@@ -89,9 +87,10 @@ The read was verified on an
 A timeout of this probe is recorded under `bsb_points:source_outlet_minimum` and discovery
 continues. The controller's reset action has no verified Remocon request.
 
-The cloud maintenance endpoint and the controller's BSB `7000 – Message` group are different data
-sources. BSB maintenance-code entities require verified internal datapoint IDs; the integration
-does not infer them from the visible line number.
+The controller's BSB `7000 – Message` group supplies maintenance codes. Regular discovery
+skips the separate cloud maintenance endpoint, web metering on BSB and the duplicate
+`bsbPlantData` snapshot. The clock, holiday operating level, annual records and automated
+monitoring still have independent reads.
 
 The BSB time-program request uses program IDs 1–6 for heating zones, 7 for DHW, 8 for the extra
 program, and 9–14 for cooling zones. Heating/cooling requests select the matching zone block; DHW
@@ -145,7 +144,7 @@ request, with unsupported points and out-of-service values kept in diagnostics w
 The runtime lines 8450, 8452, and 8456 return raw seconds on the tested RVS61 gateway, consistent
 with the Siemens parameter list's resolution of 1/3600 h. The integration converts these
 counters to hours, accepts hours when the response explicitly labels the value `h`, and rejects
-values outside the documented 0–199,999 h range. Diagnostics retain the original responses.
+values outside the documented 0–199,999 h range. Diagnostics retain selected numeric values and quality flags.
 Controller-specific availability, metering coverage, and the display scale for line 3116 still
 need field confirmation.
 
@@ -172,9 +171,10 @@ fixed-date slots are read as ten isolated eight-address requests. Each slot has 
 performance factor, delivered heating/DHW/cooling energy, and input heating/DHW/cooling energy.
 This read remains applicable when `Features.hasMetering` is false.
 
-Galevo menu-item IDs come from a bounded mobile API catalog. The integration tries a batch and
-falls back to individual IDs when the batch yields no usable results. Menu-item discovery is
-read-only.
+Galevo requests gateway signal (119) and online outdoor temperature (130) together.
+An empty batch or HTTP 500 can trigger up to two individual reads. A nonempty partial
+response is accepted as returned. Authentication failures, timeouts and rate limits
+do not trigger individual fallback reads. The slow batch cannot supply EM20 readings.
 
 EM20 status is a separate read-only batch for Galevo plants whose capability map contains
 `hasEm20: true`. It uses `GET /api/v2/menuItems/{gatewayId}?menuItems=337,340,341,348,349`.
@@ -197,8 +197,8 @@ ID, return an empty response, or reject the batch with HTTP 500. The batch uses 
 catalog above and the normal polling interval.
 
 `menuItems` belongs to the Galevo controller family. When `Features` reports `systemType: 5` (BSB),
-the integration skips that family and records `unsupported:bsb_system`; BSB discovery continues
-through `bsbPlantData` and the reviewed `PlantMenuBsb/ReadDataPoints` allowlist.
+the integration records `unsupported:bsb_system` for menu items and uses the reviewed
+`PlantMenuBsb/ReadDataPoints` allowlist.
 
 ### EM20 heat pump mode
 
@@ -370,7 +370,7 @@ The R2 UI reaches several routes the app never calls (evidence: user-provided HA
   "Software-Version Geräte" section — candidates for future device-info enrichment.
 - `GET /api/v2/remote/plants/{gw}/busDevices` returns the bus inventory (`name`, `cat`,
   `zone`, `occ`, `sn`, `code` per device: Master UI, Hybrid Energy Manager, Remote Modem,
-  Heat Pump) — wired to the `bus_devices` diagnostic sensor + diagnostics payload.
+  Heat Pump). The local `bus_devices` sensor uses the inventory. Downloads include only its count.
 - `GET /api/v2/remote/reports/{gw}/energyAccount` → period-keyed map (`{"LastMonth": []}` —
   `eEnergyAccountPeriod` 1–5); empty on this plant.
 - `POST /R2/PlantMetering/GetData/{gw}` is a read through the authenticated web session,

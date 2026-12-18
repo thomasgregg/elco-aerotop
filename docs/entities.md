@@ -357,9 +357,9 @@ The integration reports `unavailable:out_of_service` for a disabled point and
 `unavailable:no_usable_points` when no returned cumulative reading passes validation.
 Missing data alone cannot establish that the controller lacks a feature.
 
-Two consecutive matching failures on optional owner, boiler, cloud maintenance, monitoring
+Two consecutive matching failures on optional owner, boiler, monitoring
 or BSB pressure reads start a separate cooldown for that endpoint. HTTP 401 and login pages
-pause it for six hours. A 403 on boiler, maintenance or automated monitoring is marked
+pause it for six hours. A 403 on boiler data or automated monitoring is marked
 `restricted:http_403`. A second consecutive 403 on that endpoint pauses it for seven days.
 Other 403, 404, 500 and unexpected owner response types pause the affected endpoint for
 24 hours. The next discovery after the delay checks again. Reloading the entry clears these
@@ -601,8 +601,8 @@ when Remocon returns a list. Existing entities retain their IDs and recover when
 
 BSB line 7000 can return two simultaneous maintenance messages, so code and priority have two
 entities each. The Flow card pairs code 1 with priority 1 and code 2 with priority 2 in its
-[Maintenance dialog](flow-card.md#maintenance). Raw structured maintenance, monitoring, and notice payloads remain in redacted Home
-Assistant diagnostics for fields that do not yet justify dedicated entities.
+[Maintenance dialog](flow-card.md#maintenance). Diagnostic downloads include numeric BSB fields and probe results.
+The original service responses and free-text notices stay out of the download.
 
 Controller clock is read-only. It reflects Remocon's **Time of day and date → Clock time** value;
 the integration does not write or synchronize the controller clock.

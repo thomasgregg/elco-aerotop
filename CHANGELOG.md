@@ -2,6 +2,14 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.17
+
+- BSB gateways skip duplicate plant data, unused cloud maintenance and metering requests, and unused controller points. Maintenance codes, monitoring, annual performance and holiday settings remain available where supported.
+- Galevo reads gateway signal and online outdoor temperature together. A partial reply keeps the available reading. Live EM20 readings and the hot-water program keep their own refresh paths.
+- Heating, cooling and BSB hot-water schedules are checked only when you download diagnostics. The checks skip busy and rate-limited gateways and report response status without exporting time windows.
+- New diagnostic downloads omit raw payloads, the response schema, zone labels, holiday dates and device identifiers. They retain selected readings, permissions, probe results and the entity review. Successful requests produce less debug output.
+- Existing entities and settings require no migration. Previously downloaded files are unchanged.
+
 ## 0.5.16
 
 - BSB and Galevo gateways now confirm optional readings individually. A valid zero counts. Missing or restricted data no longer creates whole groups of unavailable sensors. Confirmed readings recover under their existing IDs after an outage.
