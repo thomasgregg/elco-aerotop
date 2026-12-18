@@ -3,10 +3,7 @@
 import json
 from pathlib import Path
 
-from custom_components.elco_aerotop.diagnostic_utils import (
-    sanitize_diagnostics,
-    schema_inventory,
-)
+from custom_components.elco_aerotop.diagnostic_utils import sanitize_diagnostics
 
 
 def test_diagnostics_redact_identifiers_and_known_secrets() -> None:
@@ -49,22 +46,39 @@ def test_diagnostics_redact_identifiers_and_known_secrets() -> None:
     assert sanitized["safe"] == 23.5
 
 
-def test_schema_inventory_captures_all_list_item_keys_without_values() -> None:
-    inventory = schema_inventory(
-        {"items": [{"id": "Pressure", "value": 1.5}, {"id": "Mode", "text": "Auto"}]}
+def test_nested_zone_labels_tokens_and_credentials_are_not_exported():
+    item = {
+        "id": "ZoneName",
+        "value": 1,
+        "optTexts": ["PRIVATE_LABEL"],
+        "options": [1],
+    }
+    raw = {
+        "plant": {"raw": {"dataItems": {"ZoneName:1": item}}},
+        "discovery": {"system_items": {"ZoneName:1": item}},
+        "items": [item, {"ID": "zone_name", "value": "PRIVATE_LABEL"}],
+        "deviceName": "PRIVATE_DEVICE",
+        "zone_name": "PRIVATE_ZONE",
+        "headers": {"X-Access-Token": "PRIVATE_ACCESS", "authorization": "PRIVATE_AUTH"},
+        "refresh_token": "PRIVATE_REFRESH",
+        "sessionCookie": "PRIVATE_COOKIE",
+        "folder": {"test-gateway": "mixed Test-Gateway value"},
+        "number": {"value": 0, "readOnly": False},
+    }
+    safe = sanitize_diagnostics(raw, {"TEST-GATEWAY"})
+    encoded = json.dumps(safe)
+    assert "PRIVATE" not in encoded and "test-gateway" not in encoded.lower()
+    assert safe["number"] == raw["number"]
+    assert item["optTexts"] == ["PRIVATE_LABEL"]
+
+
+def test_bounded_export_and_overlapping_secrets():
+    safe = sanitize_diagnostics(
+        {"values": list(range(105)), "note": "sample-credential"},
+        {"sample", "sample-credential", ""},
     )
-
-    assert inventory["items[].id"] == "str"
-    assert inventory["items[].value"] == "float"
-    assert inventory["items[].text"] == "str"
-    assert "Pressure" not in inventory
-
-
-def test_schema_inventory_redacts_dynamic_identifier_keys() -> None:
-    inventory = schema_inventory({"plants": {"ABC123": {"value": 1}}}, {"ABC123"})
-
-    assert "plants.<redacted>.value" in inventory
-    assert not any("ABC123" in path for path in inventory)
+    assert safe["note"] == "<redacted>"
+    assert safe["values"] == [*range(100), {"_truncated_items": 5}]
 
 
 def test_anonymized_discovery_fixture_covers_every_endpoint_family() -> None:

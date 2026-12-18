@@ -114,7 +114,8 @@ async def test_rejected_reads_cool_down_independently(hass, monkeypatch):
     assert status["bsb_boiler_data"] == "backoff:restricted:http_403"
     assert status["bsb_points:plant_pressure"] == "backoff:http_500"
     assert status["bsb_points:cumulative_energy"] == "backoff:http_500"
-    assert status["maintenance"] == "available"
+    assert status["automated_monitoring"] == "available"
+    api.async_get_maintenance.assert_not_awaited()
     assert coordinator.last_update_success
 
 

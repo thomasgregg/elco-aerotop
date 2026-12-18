@@ -916,20 +916,16 @@ class ReadOnlyDiscovery:
     """Optional read-only endpoint data and availability results."""
 
     features: dict[str, Any] = field(default_factory=dict)
-    features_response: Any = None
     plant_metadata: dict[str, Any] = field(default_factory=dict)
     plant_header: dict[str, Any] = field(default_factory=dict)
     plant_user_data: dict[str, Any] = field(default_factory=dict)
     system_items: dict[str, dict[str, Any]] = field(default_factory=dict)
     schedules: dict[str, Any] = field(default_factory=dict)
-    metering: Any = None
-    maintenance: Any = None
     automated_monitoring: Any = None
     bsb_boiler_data: Any = None
     bus_errors: list[Any] | None = None
     bsb_points: dict[str, Any] = field(default_factory=dict)
     bsb_live_points: dict[str, Any] = field(default_factory=dict)
-    bsb_plant_data: dict[str, Any] = field(default_factory=dict)
     menu_items: dict[str, dict[str, Any]] = field(default_factory=dict)
     bus_devices: list[dict[str, Any]] = field(default_factory=list)
     # Galevo consumption series from reports/consSequencesApi8: [{k, p, v}]
@@ -960,7 +956,6 @@ class ElcoData:
     gateway_id: str
     plant: PlantState
     zones: dict[int, ZoneState] = field(default_factory=dict)
-    get_data_responses: list[dict[str, Any]] = field(default_factory=list)
     discovery: ReadOnlyDiscovery = field(default_factory=ReadOnlyDiscovery)
     captured_at: datetime = field(default_factory=lambda: datetime.now(UTC), compare=False)
     unavailable_zones: tuple[int, ...] = ()

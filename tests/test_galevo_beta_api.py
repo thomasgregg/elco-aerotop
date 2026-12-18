@@ -125,7 +125,8 @@ async def test_poll_isolates_failed_zone_and_continues_with_later_zones(zone_res
     assert data.unavailable_zones == (1,)
     assert data.zones[1].room_temperature is None
     assert data.zones[2].room_temperature == 21
-    assert data.get_data_responses == [{"room": 21}]
+    assert data.zones[2].raw == {"room": 21}
+    assert not hasattr(data, "get_data_responses")
     assert "ZoneMeasuredTemp:1" not in items
     assert [url.rsplit("/", 1)[-1] for method, url, _ in session.calls if method == "GET"] == [
         "1",
@@ -250,8 +251,19 @@ async def test_bsb_keeps_optional_probe_language_and_does_not_retry_auth():
 
 
 async def test_debug_log_does_not_include_gateway_or_response_details(caplog):
-    client, _ = _client(FakeResponse(json_data={"data": {"plantName": "PRIVATE_SAMPLE_NAME"}}))
+    client, _ = _client(
+        FakeResponse(json_data={"data": {"plantName": "PRIVATE_SAMPLE_NAME"}}),
+        FakeResponse(json_data={"data": {}}),
+    )
     with caplog.at_level(logging.DEBUG, logger=api_module.__name__):
+        await client._request_payload("GET", "/sample/SYNTHETIC_GW")
+        await client._request_mobile_payload("/mobile/SYNTHETIC_GW")
+    assert not caplog.records
+    client, _ = _client(FakeResponse(status=500, text_data="PRIVATE_SAMPLE_NAME"))
+    with (
+        caplog.at_level(logging.DEBUG, logger=api_module.__name__),
+        pytest.raises(ElcoResponseError),
+    ):
         await client._request_payload("GET", "/sample/SYNTHETIC_GW")
     assert "<gateway>" in caplog.text
     assert "SYNTHETIC_GW" not in caplog.text

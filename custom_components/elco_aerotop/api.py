@@ -393,7 +393,6 @@ class ElcoApiClient:
             async with response:
                 payload = await self._decode_json(response, operation)
             self._check_response(payload, operation)
-            _LOGGER.debug("Remocon %s %s -> HTTP %s", method, operation, response.status)
             return payload
         except ElcoAuthenticationError:
             _LOGGER.debug("Remocon %s %s -> authentication rejected", method, operation)
@@ -498,7 +497,6 @@ class ElcoApiClient:
             async with response:
                 payload = await self._decode_json(response, operation)
             self._check_response(payload, operation)
-            _LOGGER.debug("Remocon mobile %s %s -> HTTP %s", method, operation, response.status)
             return payload
         except ElcoAuthenticationError:
             _LOGGER.debug("Remocon mobile %s %s -> token rejected", method, operation)
@@ -1187,7 +1185,6 @@ class ElcoApiClient:
                 continue
 
         zones: dict[int, ZoneState] = {}
-        raw_responses: list[Any] = []
         unavailable_zones = []
         for zone_number in zone_numbers:
             raw = (
@@ -1199,7 +1196,6 @@ class ElcoApiClient:
                 unavailable_zones.append(zone_number)
                 zones[zone_number] = ZoneState.from_galevo(zone_number, {}, {})
                 continue
-            raw_responses.append(raw)
             zones[zone_number] = ZoneState.from_galevo(
                 zone_number,
                 raw,
@@ -1217,7 +1213,6 @@ class ElcoApiClient:
             self.gateway_id,
             PlantState.from_galevo(system_items),
             zones,
-            get_data_responses=raw_responses,
             unavailable_zones=tuple(unavailable_zones),
         )
         # Keep the merged item map for Galevo data-item writes: the set
@@ -1243,7 +1238,7 @@ class ElcoApiClient:
         self,
         item_ids: tuple[int, ...] = MENU_ITEM_BASE_IDS,
     ) -> dict[str, dict[str, Any]]:
-        """Fetch all supported values from the bounded mobile menu-item catalog."""
+        """Fetch the requested mobile menu items."""
         payload = await self._request_mobile_payload(
             MENU_ITEMS_PATH.format(
                 gateway_id=self.gateway_id,
@@ -1562,7 +1557,6 @@ class ElcoApiClient:
         """Fetch plant and zone state once without retrying a partial snapshot."""
         plant_raw: dict[str, Any] | None = None
         zones: dict[int, ZoneState] = {}
-        raw_responses: list[dict[str, Any]] = []
 
         for index, zone_number in enumerate(zones_to_fetch):
             payload = await self._request_json(
@@ -1574,7 +1568,6 @@ class ElcoApiClient:
                     "filter": {"progIds": None, "plant": index == 0, "zone": True},
                 },
             )
-            raw_responses.append(payload)
             data = payload.get("data") or {}
             if not isinstance(data, dict):
                 raise ElcoResponseError("GetData returned invalid data")
@@ -1594,7 +1587,6 @@ class ElcoApiClient:
             self.gateway_id,
             PlantState.parse(plant_raw),
             zones,
-            get_data_responses=raw_responses,
         )
 
     async def async_set_zone_temperatures(

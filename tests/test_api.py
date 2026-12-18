@@ -153,14 +153,16 @@ def get_data_payload() -> dict[str, Any]:
 @pytest.mark.asyncio
 async def test_login_uses_antiforgery_cookie_and_json_credentials() -> None:
     session = FakeSession(login_responses())
-    client = ElcoApiClient(session, "user@example.com", "secret", "aabbcc", "https://example.test")
+    client = ElcoApiClient(
+        session, "user@example.invalid", "secret", "aabbcc", "https://example.test"
+    )
 
     await client.async_login()
 
     assert session.cookie_jar.cookies["__formRequestVerificationToken"] == "token-123"
     assert session.calls[0][2]["headers"]["User-Agent"] == ("ELCO-Aerotop-Home-Assistant/0.3.10")
     assert session.calls[1][2]["json"] == {
-        "email": "user@example.com",
+        "email": "user@example.invalid",
         "password": "secret",
         "rememberMe": False,
         "language": "English_Gb",
@@ -179,7 +181,8 @@ async def test_get_data_parses_plant_and_zone() -> None:
     assert data.gateway_id == "GATEWAY"
     assert data.plant.outside_temperature == 5.5
     assert data.zones[1].comfort_temperature.value == 21
-    assert data.get_data_responses == [get_data_payload()]
+    assert data.zones[1].raw == get_data_payload()["data"]["zoneData"]
+    assert not hasattr(data, "get_data_responses")
     assert session.calls[-1][2]["json"]["useCache"] is False
 
 
@@ -691,7 +694,10 @@ async def test_pasted_gateway_id_keeps_all_request_paths_and_queries_intact(capl
     assert dict(system.query) == {"umsys": "si"}
     assert dict(user.query) == {"id": "DEMO-GATEWAY"}
     assert errors.query["gatewayId"] == "DEMO-GATEWAY"
-    assert "<gateway>" in caplog.text
+    assert not caplog.records
+    for _, url, _ in session.calls[2:]:
+        operation = client._operation(URL(url).raw_path_qs)
+        assert "DEMO-GATEWAY" not in operation
     assert "DEMO-GATEWAY" not in caplog.text
     assert "BREADCRUMBPATH" not in caplog.text
 

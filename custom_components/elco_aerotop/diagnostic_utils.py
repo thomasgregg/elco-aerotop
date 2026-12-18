@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
+from math import isfinite
 from typing import Any
 
 SENSITIVE_KEYS = {
+    "authorization",
     "address",
+    "apikey",
+    "devicename",
+    "label",
+    "opttexts",
+    "allowedoptiontexts",
+    "sessionid",
+    "clientsecret",
     "addr",
     "adm1name",
     "adm2name",
@@ -47,16 +57,20 @@ def _normalized_key(key: str) -> str:
 
 def _is_sensitive_key(key: str) -> bool:
     normalized = _normalized_key(key)
-    return normalized in SENSITIVE_KEYS or any(
-        marker in normalized for marker in ("gatewayid", "serial", "userid")
+    return (
+        normalized in SENSITIVE_KEYS
+        or normalized.startswith("zonename")
+        or any(
+            marker in normalized for marker in ("gatewayid", "serial", "userid", "token", "cookie")
+        )
     )
 
 
 def _redact_secrets(value: str, secrets: set[str]) -> str:
     redacted = value
-    for secret in secrets:
+    for secret in sorted(secrets, key=len, reverse=True):
         if secret:
-            redacted = redacted.replace(secret, "<redacted>")
+            redacted = re.sub(re.escape(secret), "<redacted>", redacted, flags=re.IGNORECASE)
     return redacted
 
 
@@ -65,6 +79,11 @@ def sanitize_diagnostics(value: Any, secrets: set[str], *, key: str = "") -> Any
     if key and _is_sensitive_key(key):
         return "<redacted>"
     if isinstance(value, dict):
+        if any(
+            _normalized_key(str(k)) == "id" and _normalized_key(str(v)) == "zonename"
+            for k, v in value.items()
+        ):
+            return "<redacted>"
         return {
             _redact_secrets(str(child_key), secrets): sanitize_diagnostics(
                 child_value,
@@ -84,26 +103,6 @@ def sanitize_diagnostics(value: Any, secrets: set[str], *, key: str = "") -> Any
         return value.isoformat()
     if isinstance(value, str):
         return _redact_secrets(value, secrets)
+    if isinstance(value, float) and not isfinite(value):
+        return None
     return value
-
-
-def schema_inventory(value: Any, secrets: set[str] | None = None) -> dict[str, str]:
-    """Return every response key path and the types observed at that path."""
-    observed: dict[str, set[str]] = {}
-    identifiers = secrets or set()
-
-    def visit(item: Any, path: str) -> None:
-        type_name = type(item).__name__
-        observed.setdefault(path or "$", set()).add(type_name)
-        if isinstance(item, dict):
-            for child_key, child_value in item.items():
-                safe_key = _redact_secrets(str(child_key), identifiers)
-                child_path = f"{path}.{safe_key}" if path else safe_key
-                visit(child_value, child_path)
-        elif isinstance(item, list | tuple):
-            child_path = f"{path}[]" if path else "$[]"
-            for child in item:
-                visit(child, child_path)
-
-    visit(value, "")
-    return {path: "|".join(sorted(type_names)) for path, type_names in sorted(observed.items())}

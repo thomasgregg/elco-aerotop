@@ -190,14 +190,7 @@ BSB_METERING_GROUPS: Final = {
 BSB_DISCOVERY_ADDRESSES: Final = (
     *BSB_ENTITY_ADDRESSES.values(),
     *BSB_ENERGY_HISTORY_ADDRESS_LIST,
-    "2950565",
-    "328993",
-    "5838456",
-    "5838457",
     "327691",
-    "329138",
-    "460210",
-    "329139",
     "2950338",
 )
 BSB_DISCOVERY_GROUPS: Final = {
@@ -209,41 +202,28 @@ BSB_DISCOVERY_GROUPS: Final = {
         BSB_ENTITY_ADDRESSES["heat_pump_gas_temperature"],
         BSB_ENTITY_ADDRESSES["source_outlet_temperature"],
         BSB_ENTITY_ADDRESSES["hot_gas_temperature"],
-        "5838456",
-        "5838457",
     ),
     "maintenance_message": (BSB_ENTITY_ADDRESSES["7000_maintenance_message"],),
-    # Preserve the address grouping verified by v0.2.6 diagnostics. Address
-    # 2950542 is read separately even though it is now correctly mapped to line 710.
     "heating_circuit": (
         BSB_ENTITY_ADDRESSES["700"],
         BSB_ENTITY_ADDRESSES["712"],
-        "2950565",
         BSB_ENTITY_ADDRESSES["714"],
         BSB_ENTITY_ADDRESSES["720"],
         BSB_ENTITY_ADDRESSES["730"],
     ),
     "plant_pressure": (BSB_ENTITY_ADDRESSES["heating_circuit_pressure"],),
     "plant_auxiliary_2950542": (BSB_ENTITY_ADDRESSES["710"],),
-    "plant_auxiliary_328993": ("328993",),
     # Some controllers may not expose line 8430. Keep it out of the existing batch.
     "source_outlet_minimum": (BSB_ENTITY_ADDRESSES["source_outlet_temperature_minimum"],),
     "cooling_2": (
         BSB_ENTITY_ADDRESSES["cooling_2_flow_temperature"],
         BSB_ENTITY_ADDRESSES["cooling_2_flow_setpoint"],
     ),
-    # Verified safe reads retained in diagnostics. Values already represented
-    # by a primary control (holiday level) or one-shot reset actions (schedule
-    # defaults) intentionally do not create duplicate entities.
+    # The clock and holiday control have independent refresh and failure states.
     "other_settings_clock": (
         "327691",  # Time of day and date > Clock time
     ),
-    "other_settings_defaults": (
-        "329138",  # Heating/cooling program 1 > 516 Default values
-        "460210",  # Program 3/HC3 > 556 Default values
-        "329139",  # Program 4/DHW > 576 Default values
-        "2950338",  # Holidays heating/cooling 1 > 648 Operating level
-    ),
+    "holiday_level": ("2950338",),
     **{group: tuple(points.values()) for group, points in BSB_METERING_GROUPS.items()},
     # One controller-bus request per annual slot is deliberate. A live gateway
     # returned "Communication error" for one 80-address request even though the
@@ -349,15 +329,8 @@ BSB_ZONE_DATA_ITEM_IDS: Final = tuple(
     }
 )
 
-# The mobile endpoint returns HTTP 500 when a request contains an item the
-# configured gateway does not support. Read documented service/diagnostic IDs
-# individually and select optional families from the Features response.
-MENU_ITEM_BASE_IDS: Final = tuple(range(119, 131))
-MENU_ITEM_VMC_IDS: Final = tuple(range(133, 192))
-MENU_ITEM_SLP_IDS: Final = tuple(range(192, 221))
-MENU_ITEM_HYBRID_IDS: Final = tuple(range(221, 251))
-MENU_ITEM_HP_IDS: Final = tuple(range(251, 270))
-MENU_ITEM_CASCADE_IDS: Final = tuple(range(270, 275))
+# Gateway signal and online outdoor temperature. EM20 status is read separately.
+MENU_ITEM_BASE_IDS: Final = (119, 130)
 
 # Read-only live status for Galevo plants with an EM20 energy manager.
 MENU_ITEM_HP_STATUS_IDS: Final = (337, 340, 341, 348, 349)

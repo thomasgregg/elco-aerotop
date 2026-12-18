@@ -787,7 +787,9 @@ async def test_late_capability_energy_and_privacy(hass, galevo_fixture):
     assert _energy_value(data, 2, 4, "last_month") is None
     assert _energy_value(data, 2, 4, "last_12_complete_months") is None
     ready = await async_get_config_entry_diagnostics(hass, entry)
-    assert ready["data"]["discovery"]["bus_devices"][0]["sn"] == "<redacted>"
+    assert ready["data"]["discovery"]["bus_device_count"] == 1
+    assert "bus_devices" not in ready["data"]["discovery"]
+    assert "SYNTHETIC-MODEM-ID" not in str(ready)
 
     items["PlantMode:0"] = _plant_mode(read_only=True)
     await coordinator.async_refresh()

@@ -40,6 +40,7 @@ from .const import (
     BSB_ENTITY_ADDRESSES,
     BSB_LIVE_POINTS,
     BSB_METERING_GROUPS,
+    BSB_TIME_PROGRAM_IDS,
     CONF_SCHEDULE_AWARE_DHW,
     CONF_TANK_CHARGING,
     DOMAIN,
@@ -47,12 +48,7 @@ from .const import (
     GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED,
     GALEVO_WRITES_ENABLED,
     MENU_ITEM_BASE_IDS,
-    MENU_ITEM_CASCADE_IDS,
-    MENU_ITEM_HP_IDS,
     MENU_ITEM_HP_STATUS_IDS,
-    MENU_ITEM_HYBRID_IDS,
-    MENU_ITEM_SLP_IDS,
-    MENU_ITEM_VMC_IDS,
     SYSTEM_TYPE_BSB,
     SYSTEM_TYPE_GALEVO,
 )
@@ -109,7 +105,6 @@ _ENERGY_LINES = {
 }
 _SERVICE_PROBES = {
     "bsb_boiler_data",
-    "maintenance",
     "automated_monitoring",
 }
 _OPTIONAL_BACKOFF_PROBES = {
@@ -387,9 +382,9 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     self._probe_failures[name] = (reason, now + delay)
                 else:
                     self._probe_failures.pop(name, None)
-            elif not name.startswith((_ENERGY_PROBE, "pressure_input:")) and not isinstance(
-                err, ElcoAuthenticationError
-            ):
+            elif not name.startswith(
+                (_ENERGY_PROBE, "pressure_input:", "menu_item")
+            ) and not isinstance(err, ElcoAuthenticationError):
                 reason = type(err).__name__
             status[name] = reason if restricted else f"unavailable:{reason}"
             _LOGGER.debug("Optional Remocon probe %s is unavailable: %s", name, reason)
@@ -460,24 +455,86 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             programs.append("Dhw")
         return programs, has_cooling
 
-    def _menu_item_ids(self) -> tuple[int, ...]:
-        """Return documented diagnostic IDs relevant to advertised capabilities."""
-        assert self._features is not None
-        item_ids = list(MENU_ITEM_BASE_IDS)
-        if self._features.get("hasVmc", False):
-            item_ids.extend(MENU_ITEM_VMC_IDS)
-        if self._features.get("hasSlp", False):
-            item_ids.extend(MENU_ITEM_SLP_IDS)
-        if self._features.get("hybridSys", False):
-            item_ids.extend(MENU_ITEM_HYBRID_IDS)
-        if self._features.get("hpSys", False):
-            item_ids.extend(MENU_ITEM_HP_IDS)
-        if any(
-            self._features.get(key, False)
-            for key in ("bmsActive", "cascadeSys", "hpCascadeSys", "hpCascadeSysPcm5")
+    async def async_schedule_checks(self) -> dict[str, str]:
+        """Check otherwise unused schedules only on request, without storing time windows."""
+        data = self.data
+        if (
+            data is None
+            or not self.last_update_success
+            or self._features is None
+            or self._zone_numbers is None
+            or self.inventory_status == "controller_changed"
+            or data.discovery.system_type not in (SYSTEM_TYPE_BSB, SYSTEM_TYPE_GALEVO)
         ):
-            item_ids.extend(MENU_ITEM_CASCADE_IDS)
-        return tuple(item_ids)
+            return {}
+        galevo = data.discovery.system_type == SYSTEM_TYPE_GALEVO
+        read = self.api.async_get_galevo_time_prog if galevo else self.api.async_get_schedule
+        programs, _ = self._schedule_programs(data)
+        results: dict[str, str] = {}
+        # Bound schedule checks even for installations with six cooling zones.
+        deadline = asyncio.get_running_loop().time() + 4
+        for program in programs:
+            if program not in BSB_TIME_PROGRAM_IDS or (galevo and program == "Dhw"):
+                continue
+            if (
+                self.unloading
+                or self.data is not data
+                or self.inventory_status == "controller_changed"
+                or not self.last_update_success
+                or self._command_lock.locked()
+                or self._gateway_lock.locked()
+                or self._discovery_lock.locked()
+                or self._gateway_backoff()
+                or asyncio.get_running_loop().time() >= deadline
+            ):
+                break
+            try:
+                async with asyncio.timeout_at(deadline), self._gateway_lock:
+                    payload = await read(program)
+            except ElcoApiError as err:
+                self._record_response_backoff(err)
+                results[program] = f"unavailable:{_failure_reason(err)}"
+                break
+            except TimeoutError:
+                results[program] = "timeout"
+                break
+            results[program] = "received" if isinstance(payload, (dict, list)) else "missing"
+        return results
+
+    async def _async_menu_readings(self, status: dict[str, str]) -> dict[str, dict[str, Any]]:
+        """Read the two slow Galevo sensors independently of the live EM20 batch."""
+        ids = MENU_ITEM_BASE_IDS
+        for item_id in ids:
+            status.pop(f"menu_item:{item_id}", None)
+        response = await self._async_serialized_optional_probe(
+            "menu_items", lambda: self.api.async_get_menu_items(ids), status
+        )
+        if isinstance(response, dict) and response:
+            # Partial batches are normal. Never retry a missing optional reading.
+            items = {
+                str(i): response[str(i)] for i in ids if isinstance(response.get(str(i)), dict)
+            }
+        elif response == {} or status["menu_items"] == "unavailable:http_500":
+            items = {}
+            for item_id in ids:
+                probe = f"menu_item:{item_id}"
+                single = await self._async_serialized_optional_probe(
+                    probe, lambda item_id=item_id: self.api.async_get_menu_items((item_id,)), status
+                )
+                key = str(item_id)
+                if isinstance(single, dict) and isinstance(single.get(key), dict):
+                    items[key] = single[key]
+                elif isinstance(single, dict):
+                    status[probe] = "unavailable:missing"
+                elif status[probe] != "unavailable:http_500":
+                    break
+        else:
+            return {}
+        if len(items) != len(ids):
+            status["menu_items"] = "partially_available" if items else "unavailable"
+        else:
+            status["menu_items"] = "available"
+        return items
 
     def _system_type(self) -> int | None:
         """Return the controller family reported by the Features response."""
@@ -571,24 +628,23 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 "deferred:background" if is_bsb else "unsupported:system_family"
             )
         status["bsb_points"] = "deferred:background" if is_bsb else "unsupported:system_family"
-        for program in programs:
-            status[f"schedule:{program}"] = "deferred:background"
-        has_metering = self._features.get("hasMetering", False)
-        status["metering"] = (
-            "deferred:background"
-            if has_metering is True or (is_bsb and has_metering)
-            else "unsupported:feature"
+        if not is_bsb and "Dhw" in programs:
+            status["schedule:Dhw"] = "deferred:background"
+        if not is_bsb:
+            status["metering"] = (
+                "deferred:background"
+                if self._features.get("hasMetering") is True
+                else "unsupported:feature"
+            )
+        status["automated_monitoring"] = (
+            "deferred:background" if is_bsb else "unsupported:system_family"
         )
-        status["maintenance"] = "deferred:background"
-        status["automated_monitoring"] = "deferred:background"
-        status["bsb_plant_data"] = "deferred:background" if is_bsb else "unsupported:system_family"
         status["bus_devices"] = "unsupported:bsb_system" if is_bsb else "deferred:background"
         status["energy_sequences"] = "unsupported:bsb_system" if is_bsb else "deferred:background"
         status["menu_items"] = "unsupported:bsb_system" if is_bsb else "deferred:background"
 
         return ReadOnlyDiscovery(
             features=self._features,
-            features_response=self.api.last_features_response,
             plant_metadata=plant_metadata if isinstance(plant_metadata, dict) else {},
             plant_user_data=plant_user_data if isinstance(plant_user_data, dict) else {},
             bsb_boiler_data=bsb_boiler_data,
@@ -771,62 +827,29 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                         )
                     )
 
-            # Remocon forwards several of these reads to the controller bus. Keep
-            # every BSB and schedule request serialized to avoid gateway contention.
+            # Only Galevo's hot-water program drives entities and schedule-aware edits.
             schedules: dict[str, Any] = {}
-            get_schedule = (
-                self.api.async_get_schedule if is_bsb else self.api.async_get_galevo_time_prog
-            )
-            for program in programs:
+            if not is_bsb and "Dhw" in programs:
                 schedule = await self._async_serialized_optional_probe(
-                    f"schedule:{program}",
-                    lambda program=program: get_schedule(program),
-                    status,
+                    "schedule:Dhw", lambda: self.api.async_get_galevo_time_prog("Dhw"), status
                 )
                 if schedule is not None:
-                    schedules[program] = schedule
+                    schedules["Dhw"] = schedule
 
             features = self._features
             has_galevo_metering = not is_bsb and features.get("hasMetering") is True
-            if is_bsb and features.get("hasMetering", False):
-                metering = await self._async_serialized_optional_probe(
-                    "metering",
-                    lambda: self.api.async_get_metering(
-                        features,
-                        has_cooling=has_cooling,
-                    ),
-                    status,
-                )
-            else:
-                metering = None
-                if not has_galevo_metering:
-                    status["metering"] = "unsupported:feature"
+            if not is_bsb and not has_galevo_metering:
+                status["metering"] = "unsupported:feature"
+            automated_monitoring = None
             if is_bsb:
-                maintenance = await self._async_serialized_optional_probe(
-                    "maintenance",
-                    self.api.async_get_maintenance,
-                    status,
-                )
                 automated_monitoring = await self._async_serialized_optional_probe(
                     "automated_monitoring",
                     self.api.async_get_automated_monitoring,
                     status,
                 )
             else:
-                maintenance = None
-                automated_monitoring = None
-                status["maintenance"] = "unsupported:system_family"
                 status["automated_monitoring"] = "unsupported:system_family"
-            if is_bsb:
-                bsb_plant_data = await self._async_serialized_optional_probe(
-                    "bsb_plant_data",
-                    self.api.async_get_bsb_plant_data,
-                    status,
-                )
-            else:
-                bsb_plant_data = None
                 status["bsb_boiler_data"] = "unsupported:system_family"
-                status["bsb_plant_data"] = "unsupported:system_family"
             if is_bsb:
                 bus_devices: list[dict[str, Any]] = []
                 status["bus_devices"] = "unsupported:bsb_system"
@@ -852,35 +875,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             if is_bsb:
                 status["menu_items"] = "unsupported:bsb_system"
             else:
-                menu_item_ids = self._menu_item_ids()
-                # Galevo omits unsupported IDs from a batched response, so a
-                # single request covers the whole catalog. Fall back to
-                # per-item reads for families that reject the batch.
-                batched = await self._async_serialized_optional_probe(
-                    "menu_items",
-                    lambda: self.api.async_get_menu_items(menu_item_ids),
-                    status,
-                )
-                if isinstance(batched, dict) and batched:
-                    menu_items.update(batched)
-                    status["menu_items"] = "available"
-                else:
-                    available_menu_items = 0
-                    for item_id in menu_item_ids:
-                        returned_items = await self._async_serialized_optional_probe(
-                            f"menu_item:{item_id}",
-                            lambda item_id=item_id: self.api.async_get_menu_items((item_id,)),
-                            status,
-                        )
-                        if isinstance(returned_items, dict):
-                            menu_items.update(returned_items)
-                            available_menu_items += 1
-                    if available_menu_items == len(menu_item_ids):
-                        status["menu_items"] = "available"
-                    elif available_menu_items:
-                        status["menu_items"] = "partially_available"
-                    else:
-                        status["menu_items"] = "unavailable"
+                menu_items = await self._async_menu_readings(status)
 
             # Metering is queried after the other discovery families. Each
             # experimental group and each annual slot uses its own small read.
@@ -931,14 +926,11 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             discovery = replace(
                 base,
                 schedules=schedules,
-                metering=metering,
                 galevo_annual_metering=(
                     self._slow_discovery.galevo_annual_metering if has_galevo_metering else None
                 ),
-                maintenance=maintenance,
                 automated_monitoring=automated_monitoring,
                 bsb_points=bsb_points,
-                bsb_plant_data=(bsb_plant_data if isinstance(bsb_plant_data, dict) else {}),
                 menu_items=menu_items,
                 bus_devices=bus_devices,
                 energy_sequences=energy_sequences,
@@ -951,12 +943,15 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
     async def async_pressure_inputs(self) -> dict[str, Any] | None:
         """Check candidate inputs once per entry load, only on diagnostic download."""
         async with self._pressure_lock:
+            if self.unloading or self.inventory_status == "controller_changed":
+                return None
             if self._pressure_inputs is not None:
                 return dict(self._pressure_inputs)
             if (
                 self.data is None
                 or not self.last_update_success
                 or not needs_pressure_check(self.data)
+                or self._discovery_lock.locked()
                 or self._gateway_backoff()
                 or self._command_lock.locked()
                 or self._gateway_lock.locked()
@@ -965,7 +960,13 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             results: dict[str, Any] = {}
             self._pressure_inputs = results
             for line, address in PRESSURE_INPUTS.items():
-                if self.unloading or self._command_lock.locked() or self._gateway_backoff():
+                if (
+                    self.unloading
+                    or self.inventory_status == "controller_changed"
+                    or self._command_lock.locked()
+                    or self._discovery_lock.locked()
+                    or self._gateway_backoff()
+                ):
                     break
                 probe = f"pressure_input:{line}"
                 status: dict[str, str] = {}
@@ -1368,7 +1369,6 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         discovery = replace(
             self._slow_discovery,
             features=self._features or {},
-            features_response=self.api.last_features_response,
             system_items=system_items,
             probe_status=status,
             system_type=system_type,

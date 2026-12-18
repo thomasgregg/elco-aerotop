@@ -833,19 +833,19 @@ async def test_optional_backoff_recovers_without_affecting_other_reads(error, re
     status = {}
     probe = coordinator._async_serialized_optional_probe
     for _ in range(2):
-        assert await probe("maintenance", request, status) is None
-        assert status["maintenance"] == f"unavailable:{reason}"
-    assert await probe("maintenance", request, status) is None
-    assert status["maintenance"] == f"backoff:{reason}"
+        assert await probe("automated_monitoring", request, status) is None
+        assert status["automated_monitoring"] == f"unavailable:{reason}"
+    assert await probe("automated_monitoring", request, status) is None
+    assert status["automated_monitoring"] == f"backoff:{reason}"
     assert request.await_count == 2
     assert await probe("other", AsyncMock(return_value=1), status) == 1
-    coordinator._probe_failures["maintenance"] = (reason, 0)
-    assert await probe("maintenance", request, status) == {"ok": True}
-    assert "maintenance" not in coordinator._probe_failures
+    coordinator._probe_failures["automated_monitoring"] = (reason, 0)
+    assert await probe("automated_monitoring", request, status) == {"ok": True}
+    assert "automated_monitoring" not in coordinator._probe_failures
     assert "private" not in caplog.text
 
 
-@pytest.mark.parametrize("name", ["maintenance", "automated_monitoring", "bsb_boiler_data"])
+@pytest.mark.parametrize("name", ["automated_monitoring", "bsb_boiler_data"])
 async def test_repeated_service_restriction_expires_and_clears_on_success(name):
     coordinator = _coordinator()
     denied = ElcoAuthenticationError("private", reason="http_403")
@@ -946,7 +946,10 @@ async def test_source_outlet_minimum_does_not_interrupt_other_discovery(
     points = coordinator.data.discovery.bsb_points
     status = coordinator.data.discovery.probe_status
     assert points["5834170"] == live_outlet
-    assert status["maintenance"] == "available"
+    assert status["automated_monitoring"] == "available"
+    api.async_get_schedule.assert_not_awaited()
+    api.async_get_maintenance.assert_not_awaited()
+    api.async_get_bsb_plant_data.assert_not_awaited()
     if isinstance(minimum_response, TimeoutError):
         assert "5838697" not in points
         assert status["bsb_points:source_outlet_minimum"] == "unavailable:TimeoutError"
