@@ -182,7 +182,7 @@ By default, the Galevo water heater edits scheduled comfort in **Time Based** mo
 An evening automation can still set tomorrow’s comfort temperature. The separate
 temperature numbers keep their existing destinations.
 
-Enable **Show and edit the hot-water target currently in effect** in the integration
+Enable **Show and edit the hot-water target currently in effect (follows the weekly program)** in the integration
 options to make the native water heater follow the weekly program. With comfort at
 53 °C and reduced at 40 °C, the control shows 40 °C during a reduced period. Setting
 42 °C then changes only the reduced value. **Always active** uses its own permanent
@@ -289,8 +289,9 @@ Time Based mode. A confirmed manual boost uses comfort during that mode. Always 
 the permanent target. Disabled hot water, an unknown mode, a missing active setpoint or an
 unusable schedule when one is needed makes the reading unavailable. The integration uses
 Home Assistant’s time zone. The pump and Home Assistant should use the same local time.
-The water-heater control still edits scheduled comfort in Time Based mode. The separate
-economy control edits the reduced target. Neither control changes meaning at a boundary.
+By default, the water heater edits scheduled comfort in Time Based mode. Enable
+[schedule-aware editing](#schedule-aware-hot-water-target-opt-in) to follow the current
+period. The separate economy control always edits the reduced target.
 
 **Domestic hot water scheduled period** is a Galevo reading with the states **Comfort** and
 **Reduced**. In Time Based mode the sensor mirrors the controller's weekly hot-water
@@ -463,8 +464,9 @@ An older reading or a tank between the thresholds can leave the estimate unavail
 until new evidence arrives. An unchanging mid-band
 estimate expires on a subsequent sample after three hours without progress.
 Short cycles can fall entirely between polls. Check the actual setting and your
-automations before opting in. The schedule sensor and Flow card can show the current
-economy target while the water heater still edits scheduled comfort in Time Based mode.
+automations before opting in. With default settings, the Flow card can show the current
+economy target while the water heater edits scheduled comfort in Time Based mode.
+The charging estimate and schedule-aware editing are independent options.
 If the operating mode changes during a temperature edit, review the refreshed target
 and retry. The separate permanent setting belongs to Always Active mode.
 

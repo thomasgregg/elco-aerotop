@@ -209,6 +209,17 @@ workflow, see [Gateway discovery and anonymized fixtures](docs/discovery.md).
 
 ## Installation
 
+### Upgrading from 0.5.15
+
+Update the integration, restart Home Assistant and reload the dashboard. Keep your
+existing entries and cards. Entity IDs, custom names and disabled settings carry over.
+Allow the first background refresh to finish before [reviewing older entries](docs/entities.md#discovery-and-upgrades).
+
+If a control is unavailable, check the permissions reported by the gateway. A locked
+mode can still allow a temperature change. After a hardware replacement, reload the
+entry if the controller family changed. Commands remain blocked if the gateway reports
+an unknown family.
+
 ### Option 1: HACS (recommended)
 
 [![Open ELCO Aerotop in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=thomasgregg&repository=elco-aerotop&category=integration)
@@ -271,13 +282,18 @@ entry or registry record.
 
 ## Options
 
-Open **Settings → Devices & services → ELCO Aerotop → Configure** to change the polling interval.
+Open **Settings → Devices & services → ELCO Aerotop → Configure** to configure one gateway at a time.
 
 | Option | Default | Minimum | Maximum | Notes |
 |---|---:|---:|---:|---|
 | Polling interval | 3,600 seconds | 60 seconds | 3,600 seconds | The default is one hour. A shorter interval increases traffic to the undocumented Remocon service. |
 
-This option controls the normal plant, zone, and system-item refresh, including **Plant status**,
+Galevo offers the following options when supported. Both are off by default.
+
+- [Schedule-aware editing](docs/entities.md#schedule-aware-hot-water-target-opt-in) makes the water heater follow the current period. An automation setting 42 °C at night during a reduced period would then change the economy target. Leave this off to keep editing scheduled comfort in Time Based mode.
+- On EM20 systems, the [experimental charging estimate](docs/entities.md#estimated-charging-trial) uses tank temperature and flow. Enable **Estimated DHW charging** on the device to see the result. The card's [hot-water priority](docs/flow-card.md#hot-water-priority) setting only changes the diagram.
+
+The polling interval controls the normal plant, zone, and system-item refresh, including **Plant status**,
 **Gateway online**, **Controller error**, and **Controller error count**. Press **Refresh** to
 check for new or cleared warnings before the next scheduled poll. The slower read-only
 discovery families—schedules, maintenance, automated monitoring, controller diagnostics, and
@@ -286,7 +302,7 @@ Their cadence is calculated from the selected polling interval, so choosing a sh
 does not make these controller-heavy requests run unnecessarily often, and the one-hour default
 does not postpone them for 12 hours.
 
-The integration reloads automatically when the option changes. A successful write requests
+The integration reloads automatically when options change. A successful write requests
 a core refresh to confirm the command. That readback skips the optional plant-header and
 controller-error requests. Scheduled and manual refreshes honor Remocon's polling backoff.
 
@@ -301,7 +317,7 @@ companion value. Every write therefore follows this sequence:
 3. Fetch uncached state for the affected zone or plant. BSB hot-water commands read one known
    zone with the plant data. Galevo temperature-only hot-water edits and boost commands
    read six hot-water items together. They skip individual heating-zone requests.
-4. Validate the requested value against current gateway limits or allowed options.
+4. Check current write permissions and validate the requested value against current gateway limits or allowed options.
 5. Enforce the relationship between comfort and reduced temperatures.
 6. Preserve all unchanged companion values required by the endpoint.
 7. Send the typed command once through the dedicated Remocon endpoint. An explicit `401`/`403`
@@ -409,9 +425,9 @@ off-season comfort controls keep their IDs and appear as unavailable.
   hide an action or make the entity unavailable. The entity recovers under its existing ID.
 - Standalone numbers expose separate targets such as reduced and economy. Standalone mode selects
   cover additional controller modes. Previously registered controls keep their IDs and enabled settings.
-- Optional entities are created when the gateway advertises the feature or initial discovery
-  finds the source value. An entity based on an advertised capability can remain unavailable
-  until its first successful read.
+- Each optional reading needs a usable value or a specific signal of support. A restricted
+  endpoint or an out-of-service value alone cannot confirm support. Previously confirmed
+  readings can recover under the same entity IDs.
 - Every write still checks current gateway data. Native modes come from the options the gateway
   reports for that entity.
 - Authentication expiry triggers one controlled login and request replay. Rejected credentials

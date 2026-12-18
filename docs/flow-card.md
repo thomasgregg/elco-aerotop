@@ -9,6 +9,10 @@ The editor matches entities for that device and circuit automatically. Under **E
 choose the full diagram, heating only or hot water only. **Automatic** follows the Home
 Assistant light or dark theme. The card works without a separate dashboard resource or YAML.
 
+**Upgrading from 0.5.16b2–b4 only.** If you assigned external electricity meters in those
+builds, remove `meterPower` and `meterEnergy` from the card’s `entities` mapping.
+The card no longer accepts those keys. Meter entities and Energy statistics are unaffected.
+
 The card, editor and dialogs follow each viewer’s Home Assistant profile language. French regional profiles such as `fr-FR` and `fr-CH` use the French labels. Unsupported languages fall back to English. The temperature unit and number format follow your Home Assistant settings.
 
 On BSB gateways the card uses the numeric controller status (line 8006) to recognize operating states across languages. The sensor retains the gateway’s original text and exposes the number as `status_code`. An unrecognized code leaves the expected water route hidden.

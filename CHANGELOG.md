@@ -2,99 +2,26 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
-## 0.5.16b11
+## 0.5.16
 
-- Respect read-only flags on Galevo and BSB heating and hot-water controls,
-  holidays and individual BSB settings. Keep readings and independently writable targets
-  available when a mode is locked.
-- Block commands after a reload when the gateway reports an unrecognized
-  controller family. Older gateways that omit the family keep their existing behavior.
-- Add [discovery regression tests](https://github.com/thomasgregg/elco-aerotop/issues/46)
-  for offline upgrades, two gateways, permission changes and controller replacement.
+- BSB and Galevo gateways now confirm optional readings individually. A valid zero counts. Missing or restricted data no longer creates whole groups of unavailable sensors. Confirmed readings recover under their existing IDs after an outage.
+- Heating, hot-water and holiday controls recheck permissions before sending changes. A locked mode can still have a separately writable temperature. Commands are blocked if a replacement controller reports an unknown family.
+- Galevo temperature and boost commands skip unnecessary heating-zone requests. When confirmation is slow, the integration checks again without repeating the command. The boost switch now accepts explicit on/off choices even when the gateway reports zero numeric limits.
+- The Flow card shows the active Galevo hot-water target and retries incomplete entity lookups after an upgrade. In **Time Based** mode the water heater still edits scheduled comfort by default.
+- BSB systems can report individual energy counters even when Remocon rejects a combined request. Restricted optional services back off automatically.
 
-## 0.5.16b10
+### Upgrading from 0.5.15
 
-- Fix local rejection of Galevo hot-water boost when the controller lists both
-  switch positions but reports zero for minimum, maximum and step.
-- Skip heating-zone reads when setting a Galevo hot-water temperature or switching
-  boost. Keep schedule checks, companion limits and delayed confirmation. Debug
-  logging now shows the time spent waiting for the gateway and checking commands.
-- Re-evaluate the experimental EM20 charging estimate at a schedule change using a
-  valid tank reading up to ten minutes old. Discard the previous trend and any
-  pending flow evidence. The default flow estimate and polling interval stay unchanged.
+Restart Home Assistant and reload the dashboard. Keep your existing integration and cards. Entity IDs, custom names and disabled settings are preserved. You can [review older entries in diagnostics](docs/entities.md#discovery-and-upgrades) before deciding whether to disable them.
 
-Thanks to @lodzen for the [field tests](https://github.com/thomasgregg/elco-aerotop/issues/42)
-and the schedule change approach in [#48](https://github.com/thomasgregg/elco-aerotop/pull/48).
+### Optional Galevo settings
 
-## 0.5.16b9
+- [Schedule-aware editing](docs/entities.md#schedule-aware-hot-water-target-opt-in) lets the water heater edit the active comfort or economy target. Check automations that set a temperature before enabling this option.
+- On EM20 systems, the [experimental charging estimate](docs/entities.md#estimated-charging-trial) uses tank temperature and flow. The flow estimate remains the default. [Hot-water priority](docs/flow-card.md#hot-water-priority) changes the diagram only. Enable it if your system diverts heat to the tank.
 
-- Give Galevo gateways more time to confirm a hot-water temperature or boost change.
-  If the first reading still differs, check again after one second and once more
-  after another four seconds. Only the final reading is published. A delayed or
-  ambiguous result never causes the integration to repeat the write.
-- Keep the opt-in water heater target read-only while boost is active or unknown.
-  The cause of the reported boost switch error is still under investigation.
+Thanks to @lodzen for the field tests, schedule handling, charging analysis and Flow card proposals in [#42](https://github.com/thomasgregg/elco-aerotop/issues/42), #43, #44, #45, #47 and #48. Feedback on EM20 boost, response times and schedule changes is still welcome in #42.
 
-### Also included from the local beta 8 preview
-
-- Let Galevo users opt in to displaying and editing the active hot-water target. Existing automations keep their default comfort target. Thanks to @lodzen for the field traces and the implementation in [#47](https://github.com/thomasgregg/elco-aerotop/pull/47).
-- Reject edits if the destination changes, the scheduled program cannot be confirmed or boost is active or unknown. Verify both scheduled values after a write. The charging estimates and polling interval stay unchanged.
-- Keep the pump and coil indications visible while withholding route arrows when an estimated hot-water source has no confirmed heating mode. Controllers with a direct Q3 output keep their existing behavior.
-- Retry incomplete Home Assistant entity lookups after upgrades. The card and editor share the retry, and unrelated edits preserve a temporarily hidden hot-water priority setting.
-
-## 0.5.16b7
-
-- Discover optional readings individually on BSB and Galevo. A valid zero counts. Missing data, out-of-service points and restricted endpoints no longer populate whole groups of new sensors.
-- Remember confirmed readings across outages and restarts. Keep existing IDs and user settings. Download integration diagnostics to review unconfirmed older entries and known automation or script references.
-- Check for added zones and supported modules in the background at most once a day. Verify new BSB zones before adding them to regular polling. A controller family change requires a reload.
-- Keep the Flow card, polling interval, conditional holiday action and charging estimates unchanged.
-
-This is a prerelease for [#46](https://github.com/thomasgregg/elco-aerotop/issues/46). Existing health warnings can remain. No automatic cleanup is performed. See [discovery and upgrades](docs/entities.md#discovery-and-upgrades).
-
-## 0.5.16b6
-
-- Stop a Galevo hot-water temperature edit if the gateway mode has changed or become unknown during the command. Refresh the displayed target and ask for a retry. Time Based edits still change scheduled comfort.
-- Add an experimental option for Galevo EM20 systems. Tank temperature and the effective schedule can hold a reheat through a short defrost. A fresh flow sample can help detect a missed start. The existing flow estimate stays the default.
-- Check three candidate RVS61 pressure inputs when diagnostics are downloaded on eligible heat pumps with missing pressure. Keep results separate from the circuit sensor and wait for a valid measurement before creating new pressure entities.
-- Keep the polling interval, Flow card, direct Q3 output and heating and cooling reports unchanged.
-
-Thanks to @lodzen for the field recording in #42, the schedule work in #43, the charging and trend analysis in #44 and the hydraulic layout discussion in #45. See [field testing](docs/entities.md#estimated-charging-trial) for setup and limitations.
-
-## 0.5.16b5
-
-The Flow card removes the external power and electricity counter rows and their editor settings. Independent meter readings and Remocon updates can represent different moments in a heating cycle. The heat pump panel keeps its temperature difference and maintenance rows.
-
-**Upgrading from b2–b4**
-
-If you assigned an external meter, clear both selections before upgrading or remove `meterPower` and `meterEnergy` from the card’s `entities` mapping in YAML. The card rejects those keys in this build. The meter sensors, their history and Home Assistant Energy statistics are unaffected.
-
-This beta keeps the Galevo hot-water target, optional priority arrows and BSB API recovery. Polling, controller writes and charging detection are unchanged.
-
-## 0.5.16b4
-
-- Show the current Galevo hot-water target on the Flow card. A read-only sensor follows the weekly comfort and economy periods locally, even when the period sensor is disabled. The water-heater control still edits comfort in Time Based mode.
-- Add an optional tank arrow for Galevo EM20 systems with a confirmed hot-water priority valve. Enable **Estimated DHW charging** on the device, then **Prefer hot water during estimated charging** under **Diagram appearance**. The switch defaults to off. Direct Q3, zone states and charging detection are unchanged.
-- Retire the temporary BSB meter-check button and its reports, remove duplicate debug messages and keep the external meter rows and optional API recovery from earlier betas.
-
-Thanks to @lodzen for the schedule and timer work in #43 and the field observations in #42 and #45. This beta leaves the proposed changes to target writes, charging detection (#44) and zone activity open for further validation.
-
-## 0.5.16b3
-
-- Move optional electricity readings into the heat pump panel alongside ΔT and maintenance. Each selected sensor adds one row. Existing meter selections carry over.
-- Keep the panel size and symbol diameter fixed. Move the symbol and temperatures up only when more than two detail rows are visible.
-- Match meter text to the other detail rows and improve secondary text contrast in Light mode. Active maintenance warnings retain their emphasis.
-
-## 0.5.16b2
-
-- Identify restricted optional services and retry repeated HTTP 403 responses after seven days. Report out-of-service meter readings separately from valid zeroes.
-- Add a one-time, read-only meter configuration check for confirmed BSB heat pumps. Results appear in integration diagnostics.
-- Add optional external power and electricity readings to the Flow card editor. Existing cards keep their layout until a source is selected.
-
-## 0.5.16b1
-
-- Retry BSB lines 3110, 3113 and 3116 individually when Remocon rejects the combined read with HTTP 500. Keep usable readings independent and periodically retry the batch.
-- Distinguish HTTP 401, HTTP 403, login pages and unexpected owner response types in diagnostics. Remove a duplicate BSB boiler request and pause repeatedly failing optional reads.
-- Keep core polling, controller writes, annual energy history and Galevo charging detection unchanged.
+For the individual prerelease notes, see the [beta changelog](https://github.com/thomasgregg/elco-aerotop/blob/v0.5.16b11/CHANGELOG.md).
 
 ## 0.5.15
 
