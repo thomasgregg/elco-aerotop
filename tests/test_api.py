@@ -702,7 +702,7 @@ async def test_plant_metadata_matches_gateway_id_or_serial() -> None:
             "gwId": "internal-id",
             "gwSerial": "GATEWAY",
             "plantName": "Home",
-            "location": {"cityName": "Example City"},
+            "location": {"cityName": "SYNTHETIC_CITY"},
             "gwFwVer": "1.2.3",
         }
     ]
@@ -712,14 +712,14 @@ async def test_plant_metadata_matches_gateway_id_or_serial() -> None:
     metadata = await client.async_get_plant_metadata()
 
     assert metadata["plantName"] == "Home"
-    assert metadata["location"]["cityName"] == "Example City"
+    assert metadata["location"]["cityName"] == "SYNTHETIC_CITY"
     assert session.calls[-1][1].endswith("/api/v2/remote/plants/lite")
 
 
 @pytest.mark.asyncio
 async def test_plant_header_returns_live_status_metadata() -> None:
     header = {
-        "plantAddress": "Example address",
+        "plantAddress": "SYNTHETIC_ADDRESS",
         "applianceModel": "RVS 61",
         "gwOnline": True,
         "errorType": 0,
@@ -737,11 +737,11 @@ async def test_plant_header_returns_live_status_metadata() -> None:
 @pytest.mark.asyncio
 async def test_plant_user_data_returns_owner_metadata() -> None:
     user_data = {
-        "firstName": "Thomas",
-        "lastName": "Gregg",
+        "firstName": "SYNTHETIC_GIVEN",
+        "lastName": "SYNTHETIC_FAMILY",
         "emailLanguage": "English",
-        "phone": "",
-        "mobilePhone": "",
+        "phone": "SYNTHETIC_PHONE",
+        "mobilePhone": "SYNTHETIC_MOBILE",
     }
     session = FakeSession([*login_responses(), FakeResponse(json_data={"data": user_data})])
     client = ElcoApiClient(session, "user", "pass", "gateway", "https://example.test")

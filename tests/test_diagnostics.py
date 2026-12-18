@@ -13,19 +13,19 @@ def test_diagnostics_redact_identifiers_and_known_secrets() -> None:
     raw = {
         "gatewayId": "ABC123",
         "gateway-ABC123": {"value": "safe"},
-        "zones": [{"name": "Living room", "value": "ABC123 at home@example.test"}],
-        "maintenance": {"technician": "Named person"},
+        "zones": [{"name": "TEST_ZONE", "value": "ABC123 at home@example.test"}],
+        "maintenance": {"technician": "SYNTHETIC_TECHNICIAN"},
         "plant_user_data": {
-            "firstName": "Thomas",
-            "lastName": "Gregg",
-            "phone": "+49 123",
-            "mobilePhone": "+49 456",
+            "firstName": "SYNTHETIC_GIVEN",
+            "lastName": "SYNTHETIC_FAMILY",
+            "phone": "SYNTHETIC_PHONE",
+            "mobilePhone": "SYNTHETIC_MOBILE",
         },
-        "plant_header": {"plantAddress": "Private street", "gwOnline": True},
+        "plant_header": {"plantAddress": "SYNTHETIC_STREET", "gwOnline": True},
         "plant": {
             "gwSerial": "SERIAL-987",
-            "plantName": "Private home",
-            "location": {"addr": "Private street", "cityName": "Private city"},
+            "plantName": "SYNTHETIC_PLANT",
+            "location": {"addr": "SYNTHETIC_STREET", "cityName": "SYNTHETIC_CITY"},
         },
         "safe": 23.5,
     }
