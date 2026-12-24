@@ -449,6 +449,15 @@ The R2 web app instead writes menu
 items via `POST /R2/PlantMenu/Submit/{gw}?userActivity=SaveOtherSettings`
 with `[{id: "U6_9_0", value: 52, prevValue: 53}]` (browser capture).
 
+Tank charge mode (`U6_9_3`) has a verified read mapping. The capture above only
+covers `U6_9_0`. Keep 6.9.3 read-only until its own save is verified. During a
+planned change in the portal, inspect Fetch/XHR in the browser's Network tab.
+Record the method, anonymized path, query parameter names, body structure, old
+and new mode codes and their types, and whether other fields are submitted.
+Check the response and confirm that a fresh menu read after reloading shows
+the selected code. Share only a sanitized summary. Omit gateway IDs, full URLs,
+headers, cookies, tokens, unrelated values and raw HAR files.
+
 Holiday uses the same `ChangeValueDto<LocalDateTime>` shape: `setHoliday(start, end)`
 serializes start as `new` and end as `old` (ISO local date-times, no zone);
 `resetHoliday(now)` sends `old` only. The `Holiday` data item (options [0,1])

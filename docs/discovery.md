@@ -118,6 +118,23 @@ The export includes only selected technical fields. It masks configured credenti
 identifiers in strings and limits long arrays to 100 items. Earlier downloads and logs are
 unaffected. Review them separately before sharing.
 
+## Adding a reading
+
+1. Check the coordinator snapshot for the value, including fields already carried by a
+   faster batch. Multiple entities can use the same field. Keep one source per gateway
+   and zone, and derive local values from the cache.
+2. If a read is needed, extend a compatible batch at the [documented frequency](#refresh-timing).
+   For a separate request, explain the gateway constraint and schedule it in the shared
+   coordinator. Keep unsupported groups out of the live cycle until confirmed. A local
+   time boundary can update cached state without contacting the gateway.
+3. Derive entities from `ElcoAerotopEntity`. Route explicit refreshes and commands through
+   the same entry coordinator. Follow the [write policy](#entity-and-write-policy) for controls.
+4. Test with synthetic responses. Check discovery, absent or invalid data, recovery and
+   isolation between gateways. For new requests, update the timing table and
+   [polling tests](../integration_tests/test_polling_contract.py). The tests count calls
+   at startup, on normal and manual refresh, and when deadlines coincide. An entity that
+   uses an existing field should leave those counts unchanged.
+
 ## Contributing a gateway fixture
 
 1. Install a version that supports your controller family and restart Home Assistant.
