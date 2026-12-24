@@ -692,15 +692,35 @@ async def test_program_7_wire_response_decodes_into_correct_levels():
     assert "/remote/timeProgs/SYNTHETIC_GW/7" in url
 
 
-async def test_hybrid_diagnostic_reads_uncached_web_items_without_writing():
-    item = {"id": "TankMode", "zn": 0, "value": 0}
-    zone = {"id": "TankMode", "zn": 1, "value": 2}
-    client, session = _client(FakeResponse(json_data={"data": {"items": [item, zone]}}))
-    items, _ = await client.async_get_galevo_home_items({"hybridSys": True}, 1, use_cache=False)
-    assert items == {"TankMode:0": item, "TankMode:1": zone}
+async def test_hybrid_diagnostic_requests_one_menu_leaf_without_writing():
+    item = {"id": "U6_9_3", "value": 0}
+    other = {"id": "U6_9_2", "value": 2}
+    client, session = _client(FakeResponse(json_data={"data": [other, item]}))
+    assert await client.async_get_galevo_tank_mode() == item
     [(method, url, kwargs)] = session.calls
-    assert method == "POST"
-    assert url.endswith("/R2/PlantHome/GetData/SYNTHETIC_GW")
-    assert kwargs["json"]["useCache"] is False
-    assert kwargs["json"]["filter"]["dhw"] is True
+    assert method == "GET"
+    assert url.endswith("/R2/PlantMenu/Refresh?id=SYNTHETIC_GW&paramIds=U6_9_3")
+    assert kwargs["json"] is None
     assert not client.last_system_items
+
+
+async def test_hybrid_menu_rejects_missing_ambiguous_or_malformed_responses():
+    item = {"id": "U6_9_3", "value": 0}
+    client, session = _client(
+        FakeResponse(json_data={"data": [None, {"id": "U6_9_30", "value": 2}]}),
+        FakeResponse(json_data={"data": [item, item]}),
+        FakeResponse(json_data={"data": {}}),
+        FakeResponse(status=403),
+    )
+    assert await client.async_get_galevo_tank_mode() is None
+    with pytest.raises(ElcoResponseError, match="Ambiguous"):
+        await client.async_get_galevo_tank_mode()
+    with pytest.raises(ElcoResponseError, match="Unexpected"):
+        await client.async_get_galevo_tank_mode()
+    with pytest.raises(ElcoAuthenticationError):
+        await client.async_get_galevo_tank_mode()
+    assert client._authenticated
+    assert len(session.calls) == 4
+    bsb, session = _client(family=5)
+    assert await bsb.async_get_galevo_tank_mode() is None
+    assert not session.calls

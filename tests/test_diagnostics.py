@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from custom_components.elco_aerotop.diagnostic_utils import (
-    hybrid_tank_candidates,
+    hybrid_tank_evidence,
     sanitize_diagnostics,
 )
 
@@ -127,13 +127,46 @@ def test_real_gateway_fixture_is_anonymized_and_preserves_sentinel_fields() -> N
     assert "<redacted>" in json.dumps(fixture)
 
 
-def test_tank_candidates_reject_untrusted_labels_and_non_enum_values():
-    invalid = ["private", True, 1.5, 16, -1, float("inf"), float("nan"), {}, None]
-    for value in invalid:
-        item = {"value": value, "options": [0, value], "readOnly": "private"}
-        assert hybrid_tank_candidates({"TankMode:0": item, "private:0": item}) == {
-            "TankMode": {"value": None}
+def test_tank_menu_evidence_is_strict_and_does_not_infer_option_order():
+    assert hybrid_tank_evidence(None) == {"status": "missing"}
+    assert hybrid_tank_evidence({"id": "U6_9_2", "value": 1}) == {"status": "missing"}
+    item = {
+        "id": "U6_9_3",
+        "value": "0.0",
+        "name": "PRIVATE_LABEL",
+        "readOnly": True,
+        "dropDownOptions": [
+            {"text": "Veloce", "value": 0.0},
+            {"text": "Solo PdC", "value": "2"},
+            {"text": "Standard", "value": 4},
+            {"text": "PRIVATE_LABEL", "value": 6},
+        ],
+    }
+    assert hybrid_tank_evidence(item) == {
+        "status": "received",
+        "parameter": "U6_9_3",
+        "readOnly": True,
+        "value": 0,
+        "options": [
+            {"value": 0, "mode": "fast"},
+            {"value": 2, "mode": "heat_pump_only"},
+            {"value": 4, "mode": "standard"},
+            {"value": 6},
+        ],
+    }
+
+
+def test_tank_menu_rejects_bad_codes_and_incomplete_option_lists():
+    for value in ["private", True, 1.5, 16, -1, float("inf"), float("nan"), {}, None]:
+        item = {"id": "U6_9_3", "value": value, "options": [0, value], "ro": "PRIVATE"}
+        assert hybrid_tank_evidence(item) == {
+            "status": "invalid_value",
+            "parameter": "U6_9_3",
+            "value": None,
+            "invalid_options": True,
         }
-    valid = {"options": [0.0, 1.0], "value": 0.0, "readOnly": True}
-    assert hybrid_tank_candidates({"DhwMode:0": valid, "TankMode:1": valid}) == {}
-    assert len(hybrid_tank_candidates({f"other{i}:0": valid for i in range(50)})) == 24
+    valid = {"id": "U6_9_3", "value": 2}
+    assert hybrid_tank_evidence({**valid, "options": [1, "1"]})["invalid_options"]
+    assert hybrid_tank_evidence({**valid, "options": [0, 1]})["status"] == "value_outside_options"
+    assert "options" not in hybrid_tank_evidence({**valid, "options": list(range(9))})
+    assert "readOnly" not in hybrid_tank_evidence(valid)

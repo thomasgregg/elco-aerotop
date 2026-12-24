@@ -54,6 +54,7 @@ from .const import (
     GALEVO_PLANT_MODE_PATH,
     GALEVO_PLANT_MODE_WRITE_ENABLED,
     GALEVO_SYSTEM_STATE_PATH,
+    GALEVO_TANK_MODE_ID,
     GALEVO_TIME_PROG_PATH,
     GALEVO_WRITES_ENABLED,
     GALEVO_ZONE_DATA_ITEM_IDS,
@@ -683,12 +684,30 @@ class ElcoApiClient:
         )
         return payload.get("data", payload) if isinstance(payload, dict) else payload
 
+    async def async_get_galevo_tank_mode(self) -> dict[str, Any] | None:
+        """Read only the hybrid tank mode from the R2 user menu for diagnostics."""
+        if self.system_type != SYSTEM_TYPE_GALEVO or not self.gateway_id:
+            return None
+        payload = await self._request_payload(
+            "GET",
+            f"/R2/PlantMenu/Refresh?id={self.gateway_id}&paramIds={GALEVO_TANK_MODE_ID}",
+            retry_auth=False,
+            invalidate_auth=False,
+        )
+        rows = payload.get("data") if isinstance(payload, dict) else payload
+        if not isinstance(rows, list):
+            raise ElcoResponseError("Unexpected plant menu response")
+        matches = [
+            row for row in rows if isinstance(row, dict) and row.get("id") == GALEVO_TANK_MODE_ID
+        ]
+        if len(matches) > 1:
+            raise ElcoResponseError("Ambiguous plant menu response")
+        return matches[0] if matches else None
+
     async def async_get_galevo_home_items(
         self,
         features: dict[str, Any],
         zone_number: int,
-        *,
-        use_cache: bool = True,
     ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
         """Fetch the Galevo home-screen item set for one zone.
 
@@ -710,7 +729,7 @@ class ElcoApiClient:
                     "zone": True,
                     "dhw": True,
                 },
-                "useCache": use_cache,
+                "useCache": True,
                 "zone": zone_number,
             },
             retry_auth=False,
@@ -721,7 +740,7 @@ class ElcoApiClient:
         if not isinstance(items_list, list):
             raise ElcoResponseError("Galevo home data returned an unexpected payload")
         items = {
-            f"{item['id']}:{item.get('zone', item.get('zn', 0))}": item
+            f"{item['id']}:{item.get('zone', 0)}": item
             for item in items_list
             if isinstance(item, dict) and item.get("id") is not None
         }

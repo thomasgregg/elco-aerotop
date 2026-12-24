@@ -21,21 +21,24 @@ raw snapshots, program times and the former `response_schema` inventory are omit
 
 ### Hybrid tank charge mode trial
 
-On a Galevo hybrid with visible hot water, downloading diagnostics requests one uncached
-web home-screen snapshot. There is no extra polling. The check yields to busy gateways
-and respects rate limits. It does not change settings or affect the charging estimate.
+On a Galevo hybrid with visible hot water, downloading diagnostics requests only
+Plant Menu **6.9.3** for this check. It replaces the earlier home-screen search.
+There is no extra polling. The check yields to busy gateways and respects rate limits.
+It cannot change the charge mode or trigger a charge.
 
-For [#52](https://github.com/thomasgregg/elco-aerotop/issues/52), compare the
-`hybrid_tank_check` section with the mode shown in the ELCO app. Record each mode as
-you use it normally. Share only this section and the corresponding mode. No need to
-enable writes, force a charge or upload the whole file.
+For [#52](https://github.com/thomasgregg/elco-aerotop/issues/52), compare
+`hybrid_tank_check` with the mode shown in the ELCO app or the web portal under
+**Plant menu → Other settings → Tank charge mode**. Share only this section and the
+corresponding mode as you use Standard, Heat pump only or Fast. A repeat reading
+when returning to Standard helps check that the value follows the selection.
+Leave writes disabled if they are already disabled. No need to force a charge.
 
-The check shows possible plant-wide settings absent from the normal mobile request.
-It retains small numeric codes, option lists and permission or availability flags.
-Unrecognized enum names appear as stable `option_…` aliases. Labels and raw responses
-stay private. An empty `candidates` object means this web response did not identify a
-candidate. The app may use a different endpoint. If the check was skipped, try again
-later, after normal polling resumes.
+- `received` indicates a numeric value. Compare the number to the app even if options
+  are missing. The report shows only recognized option labels as fixed mode names,
+  never the original text. A missing permission flag leaves write access unknown.
+- `missing` means the response did not contain the exact field. Other errors or
+  inconsistent values are also useful to report. Keep full downloads private.
+- If the check was skipped or timed out, try later when the gateway is idle.
 
 ### Schedule checks
 

@@ -56,6 +56,7 @@ SYSTEM_TYPE_AC: Final = 10
 
 # Galevo-family mobile reads (APK ZoneService/PlantService/DataItemService).
 GALEVO_ZONE_PATH: Final = "/api/v2/remote/zones/{gateway_id}/{zone}"
+GALEVO_TANK_MODE_ID: Final = "U6_9_3"
 GALEVO_HOME_DATA_PATH: Final = "/R2/PlantHome/GetData/{gateway_id}"
 # R2 PlantHome/SetData: browser-app write path, verified in the HAR capture —
 # kept documented (see docs/protocol.md) though plant-mode writes now use the

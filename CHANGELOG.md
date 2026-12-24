@@ -2,6 +2,11 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.18b2
+
+- Check Plant Menu 6.9.3 directly when a Galevo hybrid user downloads diagnostics. This replaces the earlier dashboard search. The report includes small option codes and reported permissions to help verify the modes in [#52](https://github.com/thomasgregg/elco-aerotop/issues/52).
+- No new control or regular polling. The hot-water schedule, boost and charging estimates are unchanged.
+
 ## 0.5.18b1
 
 - Add an on-demand, read-only [tank charge mode check](docs/discovery.md#hybrid-tank-charge-mode-trial) for Galevo hybrids. Regular polling, controls and EM20 charging estimates are unchanged.

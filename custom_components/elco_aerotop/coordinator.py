@@ -53,7 +53,7 @@ from .const import (
     SYSTEM_TYPE_GALEVO,
 )
 from .control_mapping import ZONE_MODE_AUTOMATIC
-from .diagnostic_utils import hybrid_tank_candidates
+from .diagnostic_utils import hybrid_tank_evidence
 from .galevo import (
     DHW_SETPOINT_ALWAYS,
     DHW_SETPOINT_REDUCED,
@@ -457,7 +457,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         return programs, has_cooling
 
     async def async_hybrid_tank_check(self) -> dict[str, Any] | None:
-        """Read a fresh web snapshot only when diagnosing a Galevo hybrid."""
+        """Read Plant Menu 6.9.3 only when diagnosing a Galevo hybrid."""
         data = self.data
         features = self._features
         if (
@@ -472,7 +472,6 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             self.unloading
             or not self.last_update_success
             or self.inventory_status == "controller_changed"
-            or not self._zone_numbers
         ):
             return {"status": "skipped_unavailable"}
         if self._gateway_backoff():
@@ -485,9 +484,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             return {"status": "skipped_busy"}
         try:
             async with asyncio.timeout(6), self._gateway_lock:
-                items, _ = await self.api.async_get_galevo_home_items(
-                    features, self._zone_numbers[0], use_cache=False
-                )
+                item = await self.api.async_get_galevo_tank_mode()
         except ElcoApiError as err:
             self._record_response_backoff(err)
             return {"status": f"unavailable:{_failure_reason(err)}"}
@@ -495,7 +492,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             return {"status": "timeout"}
         if self.data is not data or self.unloading or self.inventory_status == "controller_changed":
             return {"status": "discarded"}
-        return {"status": "received", "candidates": hybrid_tank_candidates(items)}
+        return hybrid_tank_evidence(item)
 
     async def async_schedule_checks(self) -> dict[str, str]:
         """Check otherwise unused schedules only on request, without storing time windows."""
