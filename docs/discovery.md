@@ -19,26 +19,18 @@ raw snapshots, program times and the former `response_schema` inventory are omit
 | Controller health | Line 7000 maintenance, automated monitoring and boiler details | Menu readings and bus inventory |
 | Energy | Controller totals, counters and annual records where supported | Consumption series and previous-year web metering where supported |
 
-### Hybrid tank charge mode trial
+### Hybrid tank charge mode
 
-On a Galevo hybrid with visible hot water, downloading diagnostics requests only
-Plant Menu **6.9.3** for this check. It replaces the earlier home-screen search.
-There is no extra polling. The check yields to busy gateways and respects rate limits.
-It cannot change the charge mode or trigger a charge.
+On a Galevo hybrid with visible domestic hot water, **Tank charge mode** shows
+the selection under **Plant menu → Other settings → Tank charge mode** (6.9.3).
+Standard, Heat pump only and Fast describe how the system meets hot-water demand.
+Selecting Fast in the portal does not by itself start a charge on the reported system.
 
-For [#52](https://github.com/thomasgregg/elco-aerotop/issues/52), compare
-`hybrid_tank_check` with the mode shown in the ELCO app or the web portal under
-**Plant menu → Other settings → Tank charge mode**. Share only this section and the
-corresponding mode as you use Standard, Heat pump only or Fast. A repeat reading
-when returning to Standard helps check that the value follows the selection.
-Leave writes disabled if they are already disabled. No need to force a charge.
-
-- `received` indicates a numeric value. Compare the number to the app even if options
-  are missing. The report shows only recognized option labels as fixed mode names,
-  never the original text. A missing permission flag leaves write access unknown.
-- `missing` means the response did not contain the exact field. Other errors or
-  inconsistent values are also useful to report. Keep full downloads private.
-- If the check was skipped or timed out, try later when the gateway is idle.
+The integration makes one optional menu request during background discovery at startup
+and roughly once an hour. It creates the sensor after a valid reading. A failed request
+or an unrecognized mode makes a previously confirmed sensor unavailable until recovery.
+Diagnostics reuse the cached codes in `data.discovery.plant_menu`. The `read_only` flag
+here describes the Home Assistant sensor. Changes still go through the app or portal.
 
 ### Schedule checks
 

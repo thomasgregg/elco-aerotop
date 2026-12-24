@@ -51,10 +51,10 @@ from .const import (
     GALEVO_GLOBAL_DATA_ITEM_IDS,
     GALEVO_HOLIDAY_PATH,
     GALEVO_HOME_DATA_PATH,
+    GALEVO_HYBRID_DHW_MENU,
     GALEVO_PLANT_MODE_PATH,
     GALEVO_PLANT_MODE_WRITE_ENABLED,
     GALEVO_SYSTEM_STATE_PATH,
-    GALEVO_TANK_MODE_ID,
     GALEVO_TIME_PROG_PATH,
     GALEVO_WRITES_ENABLED,
     GALEVO_ZONE_DATA_ITEM_IDS,
@@ -684,25 +684,32 @@ class ElcoApiClient:
         )
         return payload.get("data", payload) if isinstance(payload, dict) else payload
 
-    async def async_get_galevo_tank_mode(self) -> dict[str, Any] | None:
-        """Read only the hybrid tank mode from the R2 user menu for diagnostics."""
-        if self.system_type != SYSTEM_TYPE_GALEVO or not self.gateway_id:
-            return None
+    async def async_get_galevo_plant_menu(
+        self, parameter_ids: tuple[str, ...]
+    ) -> dict[str, dict[str, Any]]:
+        """Request only known user-menu leaves and isolate them from dataItems."""
+        if self.system_type != SYSTEM_TYPE_GALEVO or not self.gateway_id or not parameter_ids:
+            return {}
+        ids = tuple(dict.fromkeys(parameter_ids))
+        if not set(ids) <= GALEVO_HYBRID_DHW_MENU.keys():
+            raise ValueError("Unsupported plant menu parameter")
         payload = await self._request_payload(
             "GET",
-            f"/R2/PlantMenu/Refresh?id={self.gateway_id}&paramIds={GALEVO_TANK_MODE_ID}",
+            f"/R2/PlantMenu/Refresh?id={self.gateway_id}&paramIds={','.join(ids)}",
             retry_auth=False,
             invalidate_auth=False,
         )
         rows = payload.get("data") if isinstance(payload, dict) else payload
         if not isinstance(rows, list):
             raise ElcoResponseError("Unexpected plant menu response")
-        matches = [
-            row for row in rows if isinstance(row, dict) and row.get("id") == GALEVO_TANK_MODE_ID
-        ]
-        if len(matches) > 1:
-            raise ElcoResponseError("Ambiguous plant menu response")
-        return matches[0] if matches else None
+        result = {}
+        for row in rows:
+            if not isinstance(row, dict) or (key := row.get("id")) not in ids:
+                continue
+            if key in result:
+                raise ElcoResponseError("Ambiguous plant menu response")
+            result[key] = row
+        return result
 
     async def async_get_galevo_home_items(
         self,

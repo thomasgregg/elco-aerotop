@@ -46,6 +46,7 @@ from .const import (
     DOMAIN,
     GALEVO_DHW_ITEM_IDS,
     GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED,
+    GALEVO_HYBRID_DHW_MENU,
     GALEVO_WRITES_ENABLED,
     MENU_ITEM_BASE_IDS,
     MENU_ITEM_HP_STATUS_IDS,
@@ -53,7 +54,6 @@ from .const import (
     SYSTEM_TYPE_GALEVO,
 )
 from .control_mapping import ZONE_MODE_AUTOMATIC
-from .diagnostic_utils import hybrid_tank_evidence
 from .galevo import (
     DHW_SETPOINT_ALWAYS,
     DHW_SETPOINT_REDUCED,
@@ -78,6 +78,7 @@ from .models import (
     galevo_item_writable,
     galevo_writable_switch_state,
     item_read_only,
+    plant_menu_select,
 )
 from .operating_status import DHW_ADDRESS, STATUS_ADDRESS, ControllerStatus, controller_status
 from .pressure import PRESSURE_INPUTS, needs_pressure_check, pressure_evidence
@@ -110,6 +111,7 @@ _SERVICE_PROBES = {
 }
 _OPTIONAL_BACKOFF_PROBES = {
     *_SERVICE_PROBES,
+    "plant_menu",
     "plant_user_data",
     "bsb_points:plant_pressure",
 }
@@ -426,6 +428,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         *,
         timeout_seconds: int = _OPTIONAL_PROBE_TIMEOUT,
         abort_on_timeout: bool = True,
+        circuit_breaker: bool = True,
     ) -> Any:
         """Run one optional controller request without overlapping core traffic."""
         async with self._gateway_lock:
@@ -438,7 +441,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 request,
                 status,
                 timeout_seconds=timeout_seconds,
-                circuit_breaker=True,
+                circuit_breaker=circuit_breaker,
                 abort_on_timeout=abort_on_timeout,
             )
 
@@ -456,43 +459,35 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             programs.append("Dhw")
         return programs, has_cooling
 
-    async def async_hybrid_tank_check(self) -> dict[str, Any] | None:
-        """Read Plant Menu 6.9.3 only when diagnosing a Galevo hybrid."""
-        data = self.data
+    async def _async_plant_menu(self, status: dict[str, str]) -> dict[str, SelectVariable]:
+        """Read verified hybrid dropdowns together on the slow discovery cycle."""
         features = self._features
         if (
-            data is None
-            or data.discovery.system_type != SYSTEM_TYPE_GALEVO
+            self._system_type() != SYSTEM_TYPE_GALEVO
             or not features
             or features.get("hybridSys") is not True
             or features.get("dhwHidden")
         ):
-            return None
-        if (
-            self.unloading
-            or not self.last_update_success
-            or self.inventory_status == "controller_changed"
-        ):
-            return {"status": "skipped_unavailable"}
-        if self._gateway_backoff():
-            return {"status": "skipped_backoff"}
-        if (
-            self._command_lock.locked()
-            or self._discovery_lock.locked()
-            or self._gateway_lock.locked()
-        ):
-            return {"status": "skipped_busy"}
-        try:
-            async with asyncio.timeout(6), self._gateway_lock:
-                item = await self.api.async_get_galevo_tank_mode()
-        except ElcoApiError as err:
-            self._record_response_backoff(err)
-            return {"status": f"unavailable:{_failure_reason(err)}"}
-        except TimeoutError:
-            return {"status": "timeout"}
-        if self.data is not data or self.unloading or self.inventory_status == "controller_changed":
-            return {"status": "discarded"}
-        return hybrid_tank_evidence(item)
+            status.pop("plant_menu", None)
+            return {}
+        rows = await self._async_serialized_optional_probe(
+            "plant_menu",
+            lambda: self.api.async_get_galevo_plant_menu(tuple(GALEVO_HYBRID_DHW_MENU)),
+            status,
+            timeout_seconds=6,
+            circuit_breaker=False,
+        )
+        if rows is None:
+            return {}
+        modes = {}
+        for parameter, (key, states) in GALEVO_HYBRID_DHW_MENU.items():
+            if (item := rows.get(parameter)) and (mode := plant_menu_select(item, states)):
+                modes[key] = mode
+        if not modes:
+            status["plant_menu"] = "unavailable:no_valid_options"
+        elif len(modes) < len(GALEVO_HYBRID_DHW_MENU):
+            status["plant_menu"] = "partially_available"
+        return modes
 
     async def async_schedule_checks(self) -> dict[str, str]:
         """Check otherwise unused schedules only on request, without storing time windows."""
@@ -962,8 +957,12 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             else:
                 status["bsb_points"] = "unavailable"
 
+            plant_menu = await self._async_plant_menu(status)
+            if self.unloading or self.inventory_status == "controller_changed":
+                return
             discovery = replace(
                 base,
+                plant_menu=plant_menu,
                 schedules=schedules,
                 galevo_annual_metering=(
                     self._slow_discovery.galevo_annual_metering if has_galevo_metering else None
@@ -2278,7 +2277,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             item = data.discovery.system_item("PlantMode")
             if item is None or not galevo_item_writable(item):
                 raise ValueError("Remocon did not confirm that plant mode is writable")
-            current = SelectVariable.parse(item)
+            current = data.discovery.plant_mode
             if mode not in {option.value for option in current.options}:
                 raise ValueError(f"Unsupported plant mode: {mode}")
             if current.value is None:
@@ -2287,10 +2286,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 await self.api.async_set_galevo_plant_mode(mode, old_mode=current.value)
 
         def confirmed(data: ElcoData) -> bool:
-            item = data.discovery.system_item("PlantMode")
-            return bool(
-                item and galevo_item_available(item) and SelectVariable.parse(item).value == mode
-            )
+            return data.discovery.plant_mode.value == mode
 
         await self._async_galevo_command("Plant mode change", write, confirmed)
 

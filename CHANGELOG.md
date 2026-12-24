@@ -2,6 +2,12 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.18b3
+
+- Show [Tank charge mode](docs/discovery.md#hybrid-tank-charge-mode) on supported Galevo hybrids. The read-only sensor uses the three codes confirmed in [#52](https://github.com/thomasgregg/elco-aerotop/issues/52).
+- Read the menu once during background discovery at startup and roughly hourly. Diagnostics reuse the cached result.
+- Share option handling across plant, hot-water and zone mode selects while preserving entity IDs and command paths.
+
 ## 0.5.18b2
 
 - Check Plant Menu 6.9.3 directly when a Galevo hybrid user downloads diagnostics. This replaces the earlier dashboard search. The report includes small option codes and reported permissions to help verify the modes in [#52](https://github.com/thomasgregg/elco-aerotop/issues/52).
@@ -9,7 +15,7 @@ All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
 ## 0.5.18b1
 
-- Add an on-demand, read-only [tank charge mode check](docs/discovery.md#hybrid-tank-charge-mode-trial) for Galevo hybrids. Regular polling, controls and EM20 charging estimates are unchanged.
+- Add an on-demand, read-only [tank charge mode check](docs/discovery.md#hybrid-tank-charge-mode) for Galevo hybrids. Regular polling, controls and EM20 charging estimates are unchanged.
 
 ## 0.5.17
 

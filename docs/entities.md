@@ -261,6 +261,7 @@ These appear under Sensors and are enabled by default.
 | Domestic hot water target temperature | `sensor.<device>_domestic_hot_water_target_temperature` | °C | Galevo scheduled comfort or the permanent target |
 | Domestic hot water effective target temperature | `sensor.<device>_dhw_effective_target_temperature` | °C | Read-only Galevo target for the current period or mode |
 | Domestic hot water scheduled period | `sensor.<device>_dhw_scheduled_period` | — | Galevo Time Based mode and weekly program are available |
+| Tank charge mode | `sensor.<device>_tank_charge_mode` | — | [Galevo hybrid menu 6.9.3](discovery.md#hybrid-tank-charge-mode) reports `standard`, `heat_pump_only` or `fast`. Read-only. |
 | Plant mode status | `sensor.<device>_plant_mode_status` | — | Galevo returns `PlantMode` |
 | Heating circuit pressure | `sensor.<device>_heating_circuit_pressure` | bar | Discovered after the first valid system or BSB reading, including zero. Existing IDs survive outages. |
 | Heating circuit flow temperature | `sensor.<device>_heating_circuit_flow_temperature` | °C | System data or an EM20 fallback is available |

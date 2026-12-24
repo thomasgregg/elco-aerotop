@@ -363,15 +363,15 @@ The R2 UI reaches several routes the app never calls (evidence: user-provided HA
   only `IsQuite`.
 - `GET /R2/PlantMenu/Refresh` returns user-menu parameter leaves (`U6_3_0_1`,
   "6.3.0.1 - Temperatur Vorlauf Zone 1", etc. — the 6.x user-menu parameter family).
-  `GET /R2/PlantMenu/UserMenu/{gw}` renders the full 27-node menu tree. These overlap the
-  `dataItems`/`menuItems` coverage and are not wired as entities.
-- Hybrid diagnostics request only `GET /R2/PlantMenu/Refresh?id=<gateway>&paramIds=U6_9_3`.
-  [The portal report](https://github.com/thomasgregg/elco-aerotop/issues/52#issuecomment-8042208941)
-  identifies 6.9.3 as tank charge mode. The [Ariston client](https://github.com/chomupashchuk/ariston-remotethermo-api/blob/fd08a86007c94df4680afb22a337254d52c27bc0/aristonremotethermo/ariston.py#L202)
-  identifies the same parameter and documents the menu query and dropdown response shape.
-  The trial accepts only an exact ID match. Verify numeric choices and permissions
-  on a hybrid before considering a write. Fast changed the heat source on the reported
-  system and did not initiate demand by itself.
+  `GET /R2/PlantMenu/UserMenu/{gw}` renders the full menu tree. Keep settings already
+  covered by mobile `dataItems` and `menuItems` on their existing request paths.
+  This includes the mobile catalog entries `HybridMode` and `SavingEcologyLogic`,
+  whose option meanings still need confirmation.
+- Galevo hybrids with visible DHW request `GET /R2/PlantMenu/Refresh?id=<gateway>&paramIds=U6_9_3`
+  during slow discovery. The [four portal readings](https://github.com/thomasgregg/elco-aerotop/issues/52#issuecomment-8047390411)
+  confirm 6.9.3 codes 0 (Standard), 1 (Heat pump only) and 2 (Fast), including a return to 0.
+  Match each requested ID exactly once and use its advertised numeric options. Ignore localized
+  labels. A reported `readOnly: false` does not confirm the save request for this parameter.
 - `GET /R2/PlantData/Index/{gw}` renders plant metadata: location (lat/long, region,
   province, country, postal code, address, city, geocoding names), nickname and a
   "Software-Version Geräte" section — candidates for future device-info enrichment.

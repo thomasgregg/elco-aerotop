@@ -244,6 +244,14 @@
       "owner_mobile_phone": { "name": "Téléphone mobile du propriétaire" },
       "owner_phone": { "name": "Téléphone du propriétaire" },
       "plant_location": { "name": "Emplacement de l’installation" },
+      "tank_charge_mode": {
+        "name": "Mode de charge du ballon",
+        "state": {
+          "standard": "Standard",
+          "heat_pump_only": "Pompe à chaleur seule",
+          "fast": "Rapide"
+        }
+      },
       "plant_mode_status": { "name": "État du mode de l’installation" },
       "plant_name": { "name": "Nom de l’installation" },
       "plant_owner": { "name": "Propriétaire de l’installation" },

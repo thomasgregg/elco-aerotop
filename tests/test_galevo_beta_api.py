@@ -692,11 +692,15 @@ async def test_program_7_wire_response_decodes_into_correct_levels():
     assert "/remote/timeProgs/SYNTHETIC_GW/7" in url
 
 
-async def test_hybrid_diagnostic_requests_one_menu_leaf_without_writing():
+async def test_plant_menu_requests_only_known_leaves_without_writing():
     item = {"id": "U6_9_3", "value": 0}
     other = {"id": "U6_9_2", "value": 2}
     client, session = _client(FakeResponse(json_data={"data": [other, item]}))
-    assert await client.async_get_galevo_tank_mode() == item
+    assert await client.async_get_galevo_plant_menu(()) == {}
+    with pytest.raises(ValueError, match="Unsupported"):
+        await client.async_get_galevo_plant_menu(("U6_9_3", "U6_9_2"))
+    result = await client.async_get_galevo_plant_menu(("U6_9_3", "U6_9_3"))
+    assert result == {"U6_9_3": item}
     [(method, url, kwargs)] = session.calls
     assert method == "GET"
     assert url.endswith("/R2/PlantMenu/Refresh?id=SYNTHETIC_GW&paramIds=U6_9_3")
@@ -712,15 +716,15 @@ async def test_hybrid_menu_rejects_missing_ambiguous_or_malformed_responses():
         FakeResponse(json_data={"data": {}}),
         FakeResponse(status=403),
     )
-    assert await client.async_get_galevo_tank_mode() is None
+    assert await client.async_get_galevo_plant_menu(("U6_9_3",)) == {}
     with pytest.raises(ElcoResponseError, match="Ambiguous"):
-        await client.async_get_galevo_tank_mode()
+        await client.async_get_galevo_plant_menu(("U6_9_3",))
     with pytest.raises(ElcoResponseError, match="Unexpected"):
-        await client.async_get_galevo_tank_mode()
+        await client.async_get_galevo_plant_menu(("U6_9_3",))
     with pytest.raises(ElcoAuthenticationError):
-        await client.async_get_galevo_tank_mode()
+        await client.async_get_galevo_plant_menu(("U6_9_3",))
     assert client._authenticated
     assert len(session.calls) == 4
     bsb, session = _client(family=5)
-    assert await bsb.async_get_galevo_tank_mode() is None
+    assert await bsb.async_get_galevo_plant_menu(("U6_9_3",)) == {}
     assert not session.calls

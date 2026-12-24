@@ -22,6 +22,7 @@ from custom_components.elco_aerotop.models import (
     bsb_point_datetime,
     bsb_point_field_value,
     bsb_point_value,
+    plant_menu_select,
 )
 
 
@@ -347,3 +348,21 @@ def test_room_probe_fault_masks_retained_galevo_zone_temperature():
     assert ZoneState.from_galevo(1, raw, items).room_temperature is None
     point["error"] = False
     assert ZoneState.from_galevo(1, raw, items).room_temperature == 21
+
+
+def test_plant_menu_requires_known_distinct_codes_and_ignores_labels():
+    states = {0: "first", 1: "second", 2: "third"}
+    item = {
+        "value": "0.0",
+        "readOnly": False,
+        "dropDownOptions": [{"value": "2", "text": "PRIVATE"}, {"value": 0}],
+    }
+    mode = plant_menu_select(item, states)
+    assert mode and mode.current_label == "first" and mode.read_only
+    assert [option.label for option in mode.options] == ["third", "first"]
+    for value in (True, False, None, "PRIVATE", 1.5, 1, 15, float("nan")):
+        assert plant_menu_select({**item, "value": value}, states) is None
+    for choices in (None, {}, [], [0, "0"], [0, False], [0, 3], [0, {}], [0, 1, 2, 3]):
+        assert plant_menu_select({"value": 0, "options": choices}, states) is None
+    for flag in ("invalid", "error", "enabled", "available", "isAvailable"):
+        assert plant_menu_select({**item, flag: flag in ("invalid", "error")}, states) is None

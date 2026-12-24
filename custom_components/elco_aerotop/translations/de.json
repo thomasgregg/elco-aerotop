@@ -244,6 +244,14 @@
       "owner_mobile_phone": { "name": "Mobilnummer des Anlagenbetreibers" },
       "owner_phone": { "name": "Telefonnummer des Anlagenbetreibers" },
       "plant_location": { "name": "Anlagenstandort" },
+      "tank_charge_mode": {
+        "name": "Speicherlademodus",
+        "state": {
+          "standard": "Standard",
+          "heat_pump_only": "Nur Wärmepumpe",
+          "fast": "Schnell"
+        }
+      },
       "plant_mode_status": { "name": "Status der Anlagenbetriebsart" },
       "plant_name": { "name": "Anlagenname" },
       "plant_owner": { "name": "Anlagenbetreiber" },

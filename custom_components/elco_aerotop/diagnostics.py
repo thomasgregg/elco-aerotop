@@ -93,17 +93,21 @@ def _readings(records: dict, keys: set[str]) -> dict:
     return result
 
 
+def _select(value: SelectVariable) -> dict:
+    return {
+        "value": value.value,
+        "read_only": value.read_only,
+        "options": [option.value for option in value.options],
+    }
+
+
 def _state(state: PlantState | ZoneState) -> dict:
     """Use normalized HA values and permissions without copying raw data or holiday dates."""
     result: dict[str, object] = {}
     for field in fields(state):
         value = getattr(state, field.name)
         if isinstance(value, SelectVariable):
-            result[field.name] = {
-                "value": value.value,
-                "read_only": value.read_only,
-                "options": [option.value for option in value.options],
-            }
+            result[field.name] = _select(value)
         elif isinstance(value, NumericVariable):
             result[field.name] = asdict(value)
         elif value is None or isinstance(value, bool | int | float):
@@ -136,6 +140,7 @@ def _snapshot(data: ElcoData) -> dict:
             "features": features,
             "probe_status": discovery.probe_status,
             "system_items": _readings(discovery.system_items, item_keys),
+            "plant_menu": {key: _select(mode) for key, mode in discovery.plant_menu.items()},
             "menu_items": _readings(discovery.menu_items, _MENU_KEYS),
             "bsb_points": _readings(discovery.bsb_points, _POINT_KEYS),
             "bsb_live_points": _readings(discovery.bsb_live_points, set(BSB_LIVE_POINTS.values())),
@@ -194,7 +199,6 @@ async def async_get_config_entry_diagnostics(
     """Return redacted diagnostics."""
     coordinator = entry.runtime_data
     pressure = await coordinator.async_pressure_inputs()
-    tank_check = await coordinator.async_hybrid_tank_check()
     schedule_checks = await coordinator.async_schedule_checks()
     snapshot = _snapshot(coordinator.data) if coordinator.data is not None else None
     secrets = {
@@ -204,7 +208,6 @@ async def async_get_config_entry_diagnostics(
     }
     return {
         **({"pressure_inputs": pressure} if pressure else {}),
-        **({"hybrid_tank_check": sanitize_diagnostics(tank_check, secrets)} if tank_check else {}),
         "schedule_checks": schedule_checks,
         "capability_review": _capability_review(hass, entry),
         "status": "waiting_for_first_snapshot" if snapshot is None else "snapshot_available",

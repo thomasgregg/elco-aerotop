@@ -244,6 +244,14 @@
       "owner_mobile_phone": { "name": "Owner mobile phone" },
       "owner_phone": { "name": "Owner phone" },
       "plant_location": { "name": "Plant location" },
+      "tank_charge_mode": {
+        "name": "Tank charge mode",
+        "state": {
+          "standard": "Standard",
+          "heat_pump_only": "Heat pump only",
+          "fast": "Fast"
+        }
+      },
       "plant_mode_status": { "name": "Plant mode status" },
       "plant_name": { "name": "Plant name" },
       "plant_owner": { "name": "Plant owner" },
