@@ -2,6 +2,12 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.18b4
+
+- Use elapsed time per gateway for [hourly and daily reads](docs/discovery.md#refresh-timing). Confirmed BSB temperature groups and fallback pressure now follow the configured polling interval.
+- Read standalone controller settings, equipment details and annual records at startup and daily. Press **Refresh** to pick up external settings changes sooner without forcing annual reports.
+- Keep cached groups independent and update schedule-aware hot-water limits when the active period changes, even when the gateway returns identical readings.
+
 ## 0.5.18b3
 
 - Show [Tank charge mode](docs/discovery.md#hybrid-tank-charge-mode) on supported Galevo hybrids. The read-only sensor uses the three codes confirmed in [#52](https://github.com/thomasgregg/elco-aerotop/issues/52).

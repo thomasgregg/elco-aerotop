@@ -368,7 +368,8 @@ The R2 UI reaches several routes the app never calls (evidence: user-provided HA
   This includes the mobile catalog entries `HybridMode` and `SavingEcologyLogic`,
   whose option meanings still need confirmation.
 - Galevo hybrids with visible DHW request `GET /R2/PlantMenu/Refresh?id=<gateway>&paramIds=U6_9_3`
-  during slow discovery. The [four portal readings](https://github.com/thomasgregg/elco-aerotop/issues/52#issuecomment-8047390411)
+  at startup, every 24 hours and on manual **Refresh**. See [refresh timing](discovery.md#refresh-timing).
+  The [four portal readings](https://github.com/thomasgregg/elco-aerotop/issues/52#issuecomment-8047390411)
   confirm 6.9.3 codes 0 (Standard), 1 (Heat pump only) and 2 (Fast), including a return to 0.
   Match each requested ID exactly once and use its advertised numeric options. Ignore localized
   labels. A reported `readOnly: false` does not confirm the save request for this parameter.

@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Generator
 from contextlib import asynccontextmanager, contextmanager, suppress
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -57,9 +57,11 @@ from .control_mapping import ZONE_MODE_AUTOMATIC
 from .galevo import (
     DHW_SETPOINT_ALWAYS,
     DHW_SETPOINT_REDUCED,
+    dhw_scheduled_period,
     editable_dhw_target_route,
     effective_dhw_target_temperature,
     next_time_program_transition,
+    system_item_number,
 )
 from .holiday import current_holiday, slot_index_count
 from .metering import GalevoAnnualMetering, galevo_annual_metering
@@ -72,6 +74,7 @@ from .models import (
     bsb_energy_value,
     bsb_live_number,
     bsb_point_available,
+    bsb_temperature,
     controller_system_type,
     galevo_item_available,
     galevo_item_switch_value,
@@ -81,11 +84,12 @@ from .models import (
     plant_menu_select,
 )
 from .operating_status import DHW_ADDRESS, STATUS_ADDRESS, ControllerStatus, controller_status
-from .pressure import PRESSURE_INPUTS, needs_pressure_check, pressure_evidence
+from .pressure import PRESSURE_INPUTS, bsb_pressure, needs_pressure_check, pressure_evidence
 
 _LOGGER = logging.getLogger(__name__)
 
-_SLOW_DISCOVERY_INTERVAL_SECONDS = 3600
+_HOUR = 3600
+_DAY = 24 * _HOUR
 _OPTIONAL_PROBE_TIMEOUT = 65
 _BSB_PROBE_TIMEOUT = 30
 _GALEVO_METERING_TIMEOUT = 30
@@ -115,7 +119,36 @@ _OPTIONAL_BACKOFF_PROBES = {
     "plant_user_data",
     "bsb_points:plant_pressure",
 }
-_RECHECK_SECONDS = 24 * 3600
+# A group is the smallest verified controller request. Never split the same
+# batch across cadences just because it supplies more than one type of entity.
+_BSB_LIVE_GROUPS = {
+    "heat_pump": bsb_temperature,
+    "cooling_2": bsb_temperature,
+    "plant_pressure": bsb_pressure,
+}
+_BSB_SETTINGS_GROUPS = frozenset({"heating_circuit", "plant_auxiliary_2950542", "holiday_level"})
+
+
+@dataclass(frozen=True, slots=True)
+class _RefreshPlan:
+    """Optional reads due on a single successful core poll."""
+
+    hourly: bool
+    daily: bool
+    manual: bool = False
+    settings_only: bool = False
+
+    @property
+    def settings(self) -> bool:
+        return self.daily or self.manual or self.settings_only
+
+    def includes_group(self, name: str, confirmed_live: set[str]) -> bool:
+        """Retry unconfirmed live sources hourly until a usable sample arrives."""
+        if name in _BSB_SETTINGS_GROUPS:
+            return self.settings
+        if name.startswith("energy_history_"):
+            return self.daily
+        return self.hourly or (not self.settings_only and name in confirmed_live)
 
 
 @contextmanager
@@ -223,11 +256,10 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._pending_holiday_start: date | None = None
         self._pending_holiday_end: date | None = None
         self._slow_discovery = ReadOnlyDiscovery()
-        self._slow_discovery_poll_count = max(
-            1,
-            (_SLOW_DISCOVERY_INTERVAL_SECONDS + scan_interval - 1) // scan_interval,
-        )
-        self._polls_until_slow_discovery = 0
+        self._hourly_due = 0.0
+        self._daily_due = 0.0
+        self._manual_pending = False
+        self._confirmed_live_groups: set[str] = set()
         self._initial_discovery_complete = False
         self._background_discovery_task: asyncio.Task[None] | None = None
         self._hp_status_task: asyncio.Task[None] | None = None
@@ -377,11 +409,9 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 ) and not (isinstance(err, ElcoResponseError) and err.retry_after is not None):
                     delay = 0
                     if previous and previous[0] == reason:
-                        delay = (
-                            6 * 3600 if reason in {"http_401", "login_page"} else _RECHECK_SECONDS
-                        )
+                        delay = 6 * _HOUR if reason in {"http_401", "login_page"} else _DAY
                         if restricted:
-                            delay = 7 * _RECHECK_SECONDS
+                            delay = 7 * _DAY
                     self._probe_failures[name] = (reason, now + delay)
                 else:
                     self._probe_failures.pop(name, None)
@@ -460,7 +490,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         return programs, has_cooling
 
     async def _async_plant_menu(self, status: dict[str, str]) -> dict[str, SelectVariable]:
-        """Read verified hybrid dropdowns together on the slow discovery cycle."""
+        """Read verified hybrid dropdowns together on a settings refresh."""
         features = self._features
         if (
             self._system_type() != SYSTEM_TYPE_GALEVO
@@ -657,6 +687,16 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         if not is_bsb:
             status["bsb_boiler_data"] = "unsupported:system_family"
             status["plant_user_data"] = "unsupported:system_family"
+        base = replace(
+            self._slow_discovery,
+            features=self._features,
+            system_type=self._system_type(),
+            plant_metadata=plant_metadata if isinstance(plant_metadata, dict) else {},
+            plant_user_data=plant_user_data if isinstance(plant_user_data, dict) else {},
+            bsb_boiler_data=bsb_boiler_data,
+        )
+        if self._initial_discovery_complete:
+            return replace(base, probe_status={**base.probe_status, **status})
         for group_name in BSB_DISCOVERY_GROUPS:
             status[f"bsb_points:{group_name}"] = (
                 "deferred:background" if is_bsb else "unsupported:system_family"
@@ -677,30 +717,37 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         status["energy_sequences"] = "unsupported:bsb_system" if is_bsb else "deferred:background"
         status["menu_items"] = "unsupported:bsb_system" if is_bsb else "deferred:background"
 
-        return ReadOnlyDiscovery(
-            features=self._features,
-            plant_metadata=plant_metadata if isinstance(plant_metadata, dict) else {},
-            plant_user_data=plant_user_data if isinstance(plant_user_data, dict) else {},
-            bsb_boiler_data=bsb_boiler_data,
-            probe_status=status,
-            system_type=self._system_type(),
-        )
+        return replace(base, probe_status=status)
 
-    async def async_refresh_deferred_discovery(self, *, refresh_core: bool = False) -> None:
-        """Refresh optional data unless a server backoff is still active."""
+    async def async_manual_refresh(self) -> None:
+        """Include settings on the next debounced refresh, without advancing timers."""
+        if self.unloading or self._gateway_backoff():
+            return
+        self._manual_pending = True
+        await self.async_request_refresh()
+
+    async def async_refresh_deferred_discovery(
+        self,
+        *,
+        refresh_core: bool = False,
+        plan: _RefreshPlan = _RefreshPlan(hourly=True, daily=True),
+    ) -> bool:
+        """Return whether the planned pass completed without a gateway interruption."""
         loop = asyncio.get_running_loop()
         if (
             self.unloading
             or loop.time() < self._optional_retry_not_before
             or self._gateway_backoff()
         ):
-            return
+            return False
         self._optional_transient_failures = 0
         try:
-            await self._async_refresh_inventory()
+            if plan.daily or plan.hourly:
+                await self._async_refresh_inventory()
             if self.inventory_status == "controller_changed" or self.unloading:
-                return
-            await self._async_refresh_deferred_discovery(refresh_core=refresh_core)
+                return False
+            await self._async_refresh_deferred_discovery(refresh_core=refresh_core, plan=plan)
+            return not self._gateway_backoff()
         except _OptionalDiscoveryAborted as err:
             source = err.error
             if isinstance(source, ElcoResponseError) and (
@@ -710,6 +757,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 self._optional_retry_not_before = loop.time() + delay
                 self._record_gateway_backoff(delay)
             _LOGGER.debug("Deferred Remocon discovery stopped after: %s", _failure_reason(source))
+            return False
 
     async def _async_refresh_inventory(self) -> None:
         """Discover additions in the existing background job, at most once per day."""
@@ -732,7 +780,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 or self._command_lock.locked()
             ):
                 return
-            self._inventory_due = loop.time() + _RECHECK_SECONDS
+            self._inventory_due = loop.time() + _DAY
             status: dict[str, str] = {}
             self.inventory_status = "unavailable"
             candidate = await self._async_optional_probe(
@@ -803,8 +851,147 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             self.api.last_features_response = payload
             self.inventory_status = "checked"
 
-    async def _async_refresh_deferred_discovery(self, *, refresh_core: bool = False) -> None:
-        """Refresh slow read-only families after config-entry setup has completed."""
+    async def _async_bsb_discovery(
+        self,
+        base: ReadOnlyDiscovery,
+        status: dict[str, str],
+        plan: _RefreshPlan,
+        has_cooling: bool,
+    ) -> ReadOnlyDiscovery:
+        """Refresh only due controller batches, replacing each batch as a unit."""
+        assert self._features is not None
+        heat_pump = self._features.get("hpSys") is True
+        points = dict(base.bsb_points)
+        monitoring = base.automated_monitoring
+        reports_started = False
+        for name, addresses in BSB_DISCOVERY_GROUPS.items():
+            if not plan.includes_group(name, self._confirmed_live_groups):
+                continue
+            if not reports_started and (
+                name in BSB_METERING_GROUPS or name.startswith("energy_history_")
+            ):
+                reports_started = True
+                if plan.hourly:
+                    monitoring = await self._async_serialized_optional_probe(
+                        "automated_monitoring", self.api.async_get_automated_monitoring, status
+                    )
+                # Publish operational data before the long series of report reads.
+                self._publish_deferred_discovery(
+                    replace(
+                        base,
+                        bsb_points=dict(points),
+                        automated_monitoring=monitoring,
+                        probe_status=dict(status),
+                    )
+                )
+            if (
+                name == "plant_pressure"
+                and not plan.hourly
+                and system_item_number(self.data, "HeatingCircuitPressure") is not None
+            ):
+                continue
+            probe = f"bsb_points:{name}"
+            for address in addresses:
+                points.pop(address, None)
+            meter = name in BSB_METERING_GROUPS
+            if (
+                (name == "cooling_2" and not has_cooling)
+                or (name == "source_outlet_minimum" and not heat_pump)
+                or (meter and not (self._system_type() == SYSTEM_TYPE_BSB and heat_pump))
+            ):
+                status[probe] = "unsupported:feature"
+                continue
+            early = name in {"heat_pump", "maintenance_message"}
+            if probe == _ENERGY_PROBE:
+                group = await self._async_energy_points(addresses, status)
+            else:
+                group = await self._async_serialized_optional_probe(
+                    probe,
+                    lambda addresses=addresses: self.api.async_get_bsb_points(addresses),
+                    status,
+                    timeout_seconds=_BSB_PROBE_TIMEOUT,
+                    abort_on_timeout=not (
+                        meter
+                        or early
+                        or name == "source_outlet_minimum"
+                        or name in _BSB_LIVE_GROUPS
+                    ),
+                )
+            if isinstance(group, dict):
+                batch = {key: group[key] for key in addresses if key in group}
+                if meter and not batch:
+                    status[probe] = "unavailable:no_points"
+                points.update(batch)
+                decode = _BSB_LIVE_GROUPS.get(name)
+                if decode and any(decode(point) is not None for point in batch.values()):
+                    self._confirmed_live_groups.add(name)
+            if early:
+                # The Flow card can render before slower requests finish.
+                self._publish_deferred_discovery(
+                    replace(
+                        base,
+                        bsb_points=dict(points),
+                        probe_status=dict(status),
+                    )
+                )
+        results = [
+            status.get(f"bsb_points:{name}", "")
+            for name in BSB_DISCOVERY_GROUPS
+            if status.get(f"bsb_points:{name}") != "unsupported:feature"
+        ]
+        available = sum(result.startswith("available") for result in results)
+        if available and available == len(results):
+            status["bsb_points"] = "available"
+        elif available:
+            status["bsb_points"] = "partially_available"
+        else:
+            status["bsb_points"] = "unavailable"
+        return replace(base, bsb_points=points, automated_monitoring=monitoring)
+
+    async def _async_galevo_discovery(
+        self,
+        base: ReadOnlyDiscovery,
+        status: dict[str, str],
+        plan: _RefreshPlan,
+        programs: list[str],
+    ) -> ReadOnlyDiscovery:
+        """Keep configuration, rolling reports and the DHW program independent."""
+        if plan.settings:
+            plant_menu = await self._async_plant_menu(status)
+            base = replace(base, plant_menu=plant_menu)
+            if self._gateway_backoff() or self.inventory_status == "controller_changed":
+                return base
+            if "plant_menu" in status:
+                self._publish_deferred_discovery(replace(base, probe_status=dict(status)))
+        if plan.hourly or plan.manual:
+            schedules = {}
+            if "Dhw" in programs:
+                schedule = await self._async_serialized_optional_probe(
+                    "schedule:Dhw", lambda: self.api.async_get_galevo_time_prog("Dhw"), status
+                )
+                if schedule is not None:
+                    schedules["Dhw"] = schedule
+            base = replace(base, schedules=schedules)
+        if plan.daily:
+            devices = await self._async_serialized_optional_probe(
+                "bus_devices", self.api.async_get_galevo_bus_devices, status
+            )
+            base = replace(base, bus_devices=devices if isinstance(devices, list) else [])
+        if plan.hourly:
+            sequences = await self._async_serialized_optional_probe(
+                "energy_sequences", self.api.async_get_galevo_consumption_sequences, status
+            )
+            base = replace(
+                base,
+                energy_sequences=sequences if isinstance(sequences, list) else [],
+                menu_items=await self._async_menu_readings(status),
+            )
+        return base
+
+    async def _async_refresh_deferred_discovery(
+        self, *, refresh_core: bool, plan: _RefreshPlan
+    ) -> None:
+        """Run the selected reads in one gateway-owned task."""
         async with self._discovery_lock:
             if self.data is None or self._features is None:
                 return
@@ -814,169 +1001,18 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     base = await self._async_refresh_core_discovery(source_data)
             else:
                 base = self._slow_discovery
-            status = dict(source_data.discovery.probe_status)
-            status.update(base.probe_status)
-            bsb_points: dict[str, Any] = {}
-            available_bsb_groups = 0
+            status = {**source_data.discovery.probe_status, **base.probe_status}
             programs, has_cooling = self._schedule_programs(source_data)
-            supported_bsb_groups = len(BSB_DISCOVERY_GROUPS)
-            is_bsb = self._system_type() != SYSTEM_TYPE_GALEVO
-            for group_name, addresses in BSB_DISCOVERY_GROUPS.items():
-                if group_name.startswith("energy_history_") or group_name in BSB_METERING_GROUPS:
-                    continue
-                if not is_bsb:
-                    status[f"bsb_points:{group_name}"] = "unsupported:system_family"
-                    supported_bsb_groups -= 1
-                    continue
-                source_outlet_minimum = group_name == "source_outlet_minimum"
-                flow_card_group = group_name in {"heat_pump", "maintenance_message"}
-                if (group_name == "cooling_2" and not has_cooling) or (
-                    source_outlet_minimum and not self._features.get("hpSys", False)
-                ):
-                    status[f"bsb_points:{group_name}"] = "unsupported:feature"
-                    supported_bsb_groups -= 1
-                    continue
-                group = await self._async_serialized_optional_probe(
-                    f"bsb_points:{group_name}",
-                    lambda addresses=addresses: self.api.async_get_bsb_points(addresses),
-                    status,
-                    timeout_seconds=_BSB_PROBE_TIMEOUT,
-                    abort_on_timeout=not (source_outlet_minimum or flow_card_group),
-                )
-                if isinstance(group, dict):
-                    bsb_points.update(group)
-                    available_bsb_groups += 1
-                if flow_card_group:
-                    # Publish this group's response even if a later read stalls.
-                    # Drop missing points in this group; preserve all other readings.
-                    latest = self._slow_discovery
-                    points = {k: v for k, v in latest.bsb_points.items() if k not in addresses}
-                    points.update(group or {})
-                    probe = f"bsb_points:{group_name}"
-                    self._publish_deferred_discovery(
-                        replace(
-                            latest,
-                            bsb_points=points,
-                            probe_status={**latest.probe_status, probe: status[probe]},
-                        )
-                    )
-
-            # Only Galevo's hot-water program drives entities and schedule-aware edits.
-            schedules: dict[str, Any] = {}
-            if not is_bsb and "Dhw" in programs:
-                schedule = await self._async_serialized_optional_probe(
-                    "schedule:Dhw", lambda: self.api.async_get_galevo_time_prog("Dhw"), status
-                )
-                if schedule is not None:
-                    schedules["Dhw"] = schedule
-
-            features = self._features
-            has_galevo_metering = not is_bsb and features.get("hasMetering") is True
-            if not is_bsb and not has_galevo_metering:
-                status["metering"] = "unsupported:feature"
-            automated_monitoring = None
-            if is_bsb:
-                automated_monitoring = await self._async_serialized_optional_probe(
-                    "automated_monitoring",
-                    self.api.async_get_automated_monitoring,
-                    status,
-                )
+            galevo = self._system_type() == SYSTEM_TYPE_GALEVO
+            if galevo:
+                base = await self._async_galevo_discovery(base, status, plan, programs)
             else:
-                status["automated_monitoring"] = "unsupported:system_family"
-                status["bsb_boiler_data"] = "unsupported:system_family"
-            if is_bsb:
-                bus_devices: list[dict[str, Any]] = []
-                status["bus_devices"] = "unsupported:bsb_system"
-            else:
-                devices = await self._async_serialized_optional_probe(
-                    "bus_devices",
-                    self.api.async_get_galevo_bus_devices,
-                    status,
-                )
-                bus_devices = devices if isinstance(devices, list) else []
-            energy_sequences: list[dict[str, Any]] = []
-            if is_bsb:
-                status["energy_sequences"] = "unsupported:bsb_system"
-            else:
-                sequences = await self._async_serialized_optional_probe(
-                    "energy_sequences",
-                    self.api.async_get_galevo_consumption_sequences,
-                    status,
-                )
-                if isinstance(sequences, list):
-                    energy_sequences = sequences
-            menu_items: dict[str, dict[str, Any]] = {}
-            if is_bsb:
-                status["menu_items"] = "unsupported:bsb_system"
-            else:
-                menu_items = await self._async_menu_readings(status)
-
-            # Metering is queried after the other discovery families. Each
-            # experimental group and each annual slot uses its own small read.
-            for group_name, addresses in BSB_DISCOVERY_GROUPS.items():
-                is_metering_group = group_name in BSB_METERING_GROUPS
-                if not (is_metering_group or group_name.startswith("energy_history_")):
-                    continue
-                probe = f"bsb_points:{group_name}"
-                if not is_bsb:
-                    status[probe] = "unsupported:system_family"
-                    continue
-                if is_metering_group and not (
-                    self._system_type() == SYSTEM_TYPE_BSB and features.get("hpSys") is True
-                ):
-                    status[probe] = "unsupported:feature"
-                    supported_bsb_groups -= 1
-                    continue
-                if probe == _ENERGY_PROBE:
-                    group = await self._async_energy_points(addresses, status)
-                else:
-                    group = await self._async_serialized_optional_probe(
-                        probe,
-                        lambda addresses=addresses: self.api.async_get_bsb_points(addresses),
-                        status,
-                        timeout_seconds=_BSB_PROBE_TIMEOUT,
-                        abort_on_timeout=not is_metering_group,
-                    )
-                if isinstance(group, dict):
-                    if is_metering_group:
-                        group = {key: group[key] for key in addresses if key in group}
-                        if not group:
-                            status[probe] = "unavailable:no_points"
-                            continue
-                    bsb_points.update(group)
-                    if probe == _ENERGY_PROBE and not status[probe].startswith("available"):
-                        continue
-                    available_bsb_groups += 1
-
-            if not is_bsb:
-                status["bsb_points"] = "unsupported:system_family"
-            elif available_bsb_groups == supported_bsb_groups:
-                status["bsb_points"] = "available"
-            elif available_bsb_groups:
-                status["bsb_points"] = "partially_available"
-            else:
-                status["bsb_points"] = "unavailable"
-
-            plant_menu = await self._async_plant_menu(status)
+                base = await self._async_bsb_discovery(base, status, plan, has_cooling)
             if self.unloading or self.inventory_status == "controller_changed":
                 return
-            discovery = replace(
-                base,
-                plant_menu=plant_menu,
-                schedules=schedules,
-                galevo_annual_metering=(
-                    self._slow_discovery.galevo_annual_metering if has_galevo_metering else None
-                ),
-                automated_monitoring=automated_monitoring,
-                bsb_points=bsb_points,
-                menu_items=menu_items,
-                bus_devices=bus_devices,
-                energy_sequences=energy_sequences,
-                probe_status=status,
-            )
-            self._publish_deferred_discovery(discovery)
-            if has_galevo_metering:
-                await self._async_refresh_galevo_metering(features, has_cooling)
+            self._publish_deferred_discovery(replace(base, probe_status=status))
+            if galevo and plan.daily and self._features.get("hasMetering") is True:
+                await self._async_refresh_galevo_metering(self._features, has_cooling)
 
     async def async_pressure_inputs(self) -> dict[str, Any] | None:
         """Check candidate inputs once per entry load, only on diagnostic download."""
@@ -1048,7 +1084,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 return group
             if status[_ENERGY_PROBE] != "unavailable:http_500" or self._gateway_backoff():
                 return group
-            self._energy_retry_at = now + _RECHECK_SECONDS
+            self._energy_retry_at = now + _DAY
             self._energy_skipped.clear()
         else:
             status[_ENERGY_PROBE] = "backoff:http_500"
@@ -1223,7 +1259,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             bsb_live_points=self._live_bsb_points,
             menu_items=self._menu_items_with_hp_status(discovery.menu_items),
         )
-        self.data = replace(current, discovery=discovery)
+        self.data = self._with_discovery(current, discovery)
         if self.use_tank_charging and current.discovery.schedules != discovery.schedules:
             now = dt_util.now()
             target = effective_dhw_target_temperature(self.data, now)
@@ -1240,11 +1276,28 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self.async_update_listeners()
         self._rearm_dhw_transition_timer()
 
-    def start_deferred_discovery(self, *, refresh_core: bool = False) -> None:
-        """Start one managed background discovery task if none is running."""
-        self._start_background_discovery(
-            lambda: self.async_refresh_deferred_discovery(refresh_core=refresh_core)
-        )
+    def start_deferred_discovery(self, plan: _RefreshPlan, now: float, *, initial: bool) -> None:
+        """Only consume a deadline when the managed task actually runs."""
+
+        async def run() -> None:
+            self._manual_pending = False
+            completed = await self.async_refresh_deferred_discovery(
+                refresh_core=plan.daily and not initial, plan=plan
+            )
+            if plan.hourly:
+                self._hourly_due = now + _HOUR
+            if plan.daily:
+                # A global outage must not postpone unfinished settings for a day.
+                self._daily_due = now + (_DAY if completed else _HOUR)
+            # A button press during an hourly-only pass must still fetch settings.
+            if self._manual_pending and not self.unloading:
+                self._manual_pending = False
+                if not plan.settings:
+                    await self.async_refresh_deferred_discovery(
+                        plan=_RefreshPlan(hourly=False, daily=False, settings_only=True)
+                    )
+
+        self._start_background_discovery(run)
 
     def _start_background_discovery(self, run: Callable[[], Coroutine[Any, Any, None]]) -> None:
         """Track optional gateway work so a new command or unload can cancel it."""
@@ -1396,6 +1449,15 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             error.status is None and "communication error" in str(error).casefold()
         )
 
+    @staticmethod
+    def _with_discovery(data: ElcoData, discovery: ReadOnlyDiscovery) -> ElcoData:
+        """Wake HA on a local period change even if the gateway values are identical."""
+        snapshot = replace(data, discovery=discovery)
+        if discovery.schedules:
+            period = dhw_scheduled_period(snapshot, dt_util.now())
+            return replace(snapshot, dhw_period_at_capture=period)
+        return snapshot
+
     def _core_snapshot(
         self,
         data: ElcoData,
@@ -1413,7 +1475,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             menu_items=self._menu_items_with_hp_status(self._slow_discovery.menu_items),
             bsb_live_points=self._live_bsb_points,
         )
-        snapshot = replace(data, discovery=discovery)
+        snapshot = self._with_discovery(data, discovery)
         self._core_sequence += 1
         if self.use_tank_charging:
             self._flow_sequence = None
@@ -1444,8 +1506,15 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
     async def _async_update_data(self) -> ElcoData:
         self.update_interval = timedelta(seconds=self._scan_interval)
         try:
-            start_slow_discovery = False
-            refresh_core = False
+            # Match HA's whole-second scheduling so subsecond offsets cannot
+            # postpone a due group for an entire extra polling interval.
+            now = int(asyncio.get_running_loop().time())
+            initial = not self._initial_discovery_complete
+            plan = _RefreshPlan(
+                hourly=now >= self._hourly_due,
+                daily=now >= self._daily_due,
+                manual=self._manual_pending,
+            )
             write_refresh = self._write_refresh_task is asyncio.current_task()
             async with self._gateway_lock:
                 if self.unloading:
@@ -1454,7 +1523,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     raise UpdateFailed("Remocon requested a polling delay", retry_after=remaining)
                 if self._features is None:
                     self._features = await self.api.async_get_features()
-                    self._inventory_due = asyncio.get_running_loop().time() + _RECHECK_SECONDS
+                    self._inventory_due = now + _DAY
                 if self.inventory_status == "controller_changed":
                     raise UpdateFailed("Controller family changed. Reload the integration.")
                 system_type = self._system_type()
@@ -1488,20 +1557,10 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                             status,
                         )
 
-                if write_refresh:
-                    pass
-                elif self._polls_until_slow_discovery <= 0:
-                    if not self._initial_discovery_complete:
-                        self._slow_discovery = await self._async_refresh_core_discovery(data)
-                        self._initial_discovery_complete = True
-                        start_slow_discovery = True
-                    else:
-                        start_slow_discovery = True
-                        refresh_core = True
-                    self._polls_until_slow_discovery = self._slow_discovery_poll_count - 1
+                if initial and not write_refresh:
+                    self._slow_discovery = await self._async_refresh_core_discovery(data)
+                    self._initial_discovery_complete = True
                     status.update(self._slow_discovery.probe_status)
-                else:
-                    self._polls_until_slow_discovery -= 1
 
                 if not write_refresh:
                     await self._async_read_plant_health(status)
@@ -1529,7 +1588,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 self._hp_status_task = self.hass.async_create_background_task(
                     self._async_poll_heat_pump(
                         system_type == SYSTEM_TYPE_GALEVO
-                        or start_slow_discovery
+                        or plan.hourly
                         or self._bsb_live_supported,
                         self._core_sequence,
                     ),
@@ -1540,8 +1599,10 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 self._start_background_discovery(
                     lambda: self._async_refresh_bsb_system_items(updated_data)
                 )
-            elif start_slow_discovery:
-                self.start_deferred_discovery(refresh_core=refresh_core)
+            elif not write_refresh and (
+                plan.hourly or plan.settings or self._confirmed_live_groups
+            ):
+                self.start_deferred_discovery(plan, now, initial=initial)
             return updated_data
         except ElcoAuthenticationError as err:
             raise ConfigEntryAuthFailed from err

@@ -59,6 +59,7 @@ from .models import (
     bsb_point_field_value,
     bsb_point_value,
     bsb_runtime_hours,
+    bsb_temperature,
     galevo_item_available,
     galevo_item_label,
     parse_number,
@@ -362,16 +363,6 @@ def _bsb_value(data: ElcoData, address: str) -> str | float | None:
     value = bsb_point_value(data.discovery.bsb_points.get(address))
     if isinstance(value, str):
         return value.strip() or None
-    return parse_number(value)
-
-
-def _bsb_temperature(data: ElcoData, address: str) -> float | None:
-    point = data.discovery.bsb_points.get(address)
-    if not isinstance(point, dict) or point.get("unit") not in (None, "", "°C", "C"):
-        return None
-    value = _bsb_value(data, address)
-    if isinstance(value, str):
-        value = value.removesuffix("°C")
     return parse_number(value)
 
 
@@ -1206,7 +1197,7 @@ def _create_entities(
                 coordinator,
                 key,
                 lambda state, bsb_address=address, numeric=temperature: (
-                    _bsb_temperature(state, bsb_address)
+                    bsb_temperature(state.discovery.bsb_points.get(bsb_address))
                     if numeric
                     else _bsb_value(state, bsb_address)
                 ),
@@ -1292,7 +1283,9 @@ def _create_entities(
             ElcoSensor(
                 coordinator,
                 key,
-                lambda state, bsb_address=address: _bsb_temperature(state, bsb_address),
+                lambda state, bsb_address=address: bsb_temperature(
+                    state.discovery.bsb_points.get(bsb_address)
+                ),
                 temperature=True,
                 entity_category=EntityCategory.DIAGNOSTIC if diagnostic else None,
                 address=address,
@@ -1316,7 +1309,9 @@ def _create_entities(
                 ElcoSensor(
                     coordinator,
                     key,
-                    lambda state, bsb_address=address: _bsb_temperature(state, bsb_address),
+                    lambda state, bsb_address=address: bsb_temperature(
+                        state.discovery.bsb_points.get(bsb_address)
+                    ),
                     temperature=True,
                     entity_category=EntityCategory.DIAGNOSTIC,
                     address=address,

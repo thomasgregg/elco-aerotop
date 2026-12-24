@@ -10,7 +10,7 @@ from test_galevo_beta import galevo_fixture as galevo_fixture
 from test_lifecycle import fake_gateway, make_entry
 
 from custom_components.elco_aerotop.api import ElcoAuthenticationError, ElcoResponseError
-from custom_components.elco_aerotop.const import MENU_ITEM_HP_STATUS_IDS
+from custom_components.elco_aerotop.const import BSB_DISCOVERY_GROUPS, MENU_ITEM_HP_STATUS_IDS
 from custom_components.elco_aerotop.diagnostics import async_get_config_entry_diagnostics
 
 
@@ -297,3 +297,181 @@ async def test_shared_select_tracks_permissions_and_ambiguous_labels(hass, galev
     await coordinator.async_refresh()
     assert row(hass, "plant_mode", "select").id == entity.id
     assert hass.states.get(entity.entity_id).state == "Summer"
+
+
+async def _poll(hass, coordinator):
+    await coordinator.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def _press_refresh(hass):
+    button = row(hass, "refresh", "button")
+    await hass.services.async_call(
+        "button", "press", {"entity_id": button.entity_id}, blocking=True
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+@pytest.mark.parametrize("seconds", [60, 300, 777, 3600])
+async def test_hybrid_elapsed_time_and_device_refresh(hass, galevo_fixture, seconds):
+    api, entry, _ = galevo_fixture
+    _hybrid_menu(api, 0)
+    hass.config_entries.async_update_entry(entry, options={"scan_interval": seconds})
+    before = int(asyncio.get_running_loop().time())
+    coordinator = await setup(hass, entry)
+    hourly, daily = coordinator._hourly_due, coordinator._daily_due
+    assert before <= hourly - 3600 == daily - 86400 <= asyncio.get_running_loop().time()
+    entity = row(hass, "tank_charge_mode").entity_id
+    _hybrid_menu(api, 2)
+    for _ in range(3):
+        await _poll(hass, coordinator)
+    assert (coordinator._hourly_due, coordinator._daily_due) == (hourly, daily)
+    assert api.async_get_galevo_data.await_count == 4
+    api.async_get_galevo_time_prog.assert_awaited_once()
+    coordinator._hourly_due = 0
+    await _poll(hass, coordinator)
+    assert api.async_get_galevo_time_prog.await_count == 2
+    assert hass.states.get(entity).state == "standard"
+    assert coordinator.data.discovery.probe_status["plant_menu"] == "available"
+    api.async_get_galevo_plant_menu.assert_awaited_once()
+    hourly = coordinator._hourly_due
+    await _press_refresh(hass)
+    assert hass.states.get(entity).state == "fast"
+    assert api.async_get_galevo_plant_menu.await_count == 2
+    assert (coordinator._hourly_due, coordinator._daily_due) == (hourly, daily)
+    api.async_get_galevo_bus_devices.assert_awaited_once()
+    api.async_get_plant_metadata.assert_awaited_once()
+    assert api.async_get_galevo_consumption_sequences.await_count == 2
+    _hybrid_menu(api, 1)
+    coordinator._daily_due = 0
+    await _poll(hass, coordinator)
+    assert hass.states.get(entity).state == "heat_pump_only"
+    assert api.async_get_galevo_plant_menu.await_count == 3
+    assert api.async_get_galevo_bus_devices.await_count == 2
+    assert api.async_get_plant_metadata.await_count == 2
+    assert api.async_get_galevo_consumption_sequences.await_count == 2
+    assert coordinator._hourly_due == hourly
+
+
+async def test_bsb_live_settings_and_annual_history_have_separate_cadences(hass, monkeypatch):
+    api, _ = fake_gateway(monkeypatch)
+    points = {
+        "5834029": {"valueAsString": "31,0 °C"},
+        "5834039": {"valueAsNumber": 28},
+        "2950646": {"valueAsNumber": 1.2},
+        "333491": {"valueAsNumber": 3},
+        "340067": {"valueAsNumber": 1.5},
+    }
+    api.async_get_system_items.return_value = {}
+    api.async_get_bsb_points.side_effect = lambda ids: {
+        key: points[key] for key in ids if key in points
+    }
+    coordinator = await setup(hass, make_entry(hass))
+
+    def reads(name):
+        return api.async_get_bsb_points.await_args_list.count(call(BSB_DISCOVERY_GROUPS[name]))
+
+    points.pop("5834039")
+    points["5834029"] = {"valueAsNumber": 35}
+    points["2950646"] = {"valueAsNumber": 1.4}
+    await _poll(hass, coordinator)
+    assert reads("heat_pump") == reads("plant_pressure") == 2
+    assert reads("heating_circuit") == reads("maintenance_message") == 1
+    assert reads("energy_history_1") == reads("energy_history_10") == 1
+    snapshot = coordinator.data.discovery.bsb_points
+    assert snapshot["5834029"]["valueAsNumber"] == 35 and "5834039" not in snapshot
+    assert snapshot["2950646"]["valueAsNumber"] == 1.2
+    api.async_get_system_items.return_value = {"HeatingCircuitPressure:0": {"value": 0}}
+    await _poll(hass, coordinator)
+    assert reads("plant_pressure") == 2
+    coordinator._hourly_due = 0
+    await _poll(hass, coordinator)
+    assert reads("heat_pump") == 4
+    assert reads("maintenance_message") == reads("compressor_1_counters") == 2
+    assert reads("holiday_level") == reads("energy_history_1") == 1
+    assert coordinator.data.discovery.bsb_points["333491"]["valueAsNumber"] == 3
+    await _press_refresh(hass)
+    assert reads("heating_circuit") == reads("holiday_level") == 2
+    assert coordinator.data.discovery.bsb_points["2950646"]["valueAsNumber"] == 1.4
+    assert reads("energy_history_10") == 1
+    coordinator._daily_due = 0
+    await _poll(hass, coordinator)
+    assert reads("energy_history_1") == reads("energy_history_10") == 2
+    assert reads("heating_circuit") == 3
+    assert reads("maintenance_message") == 2
+    assert api.async_get_plant_user_data.await_count == 2
+    assert api.async_get_bsb_boiler_data.await_count == 2
+
+
+async def test_manual_refresh_during_hourly_discovery_is_not_lost(
+    hass, galevo_fixture, monkeypatch
+):
+    api, entry, _ = galevo_fixture
+    _hybrid_menu(api, 0)
+    coordinator = await setup(hass, entry)
+    _hybrid_menu(api, 2)
+    started, resume = asyncio.Event(), asyncio.Event()
+    original = coordinator._async_menu_readings
+
+    async def blocked(status):
+        started.set()
+        await resume.wait()
+        return await original(status)
+
+    monkeypatch.setattr(coordinator, "_async_menu_readings", blocked)
+    coordinator._hourly_due = 0
+    await coordinator.async_refresh()
+    try:
+        async with asyncio.timeout(3):
+            await started.wait()
+            await coordinator.async_manual_refresh()
+    finally:
+        resume.set()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert api.async_get_galevo_plant_menu.await_count == 2
+    assert hass.states.get(row(hass, "tank_charge_mode").entity_id).state == "fast"
+    api.async_get_galevo_bus_devices.assert_awaited_once()
+    assert api.async_get_galevo_time_prog.await_count == 2
+
+
+async def test_daily_and_hourly_due_together_fetch_each_source_once(hass, galevo_fixture):
+    api, entry, _ = galevo_fixture
+    _hybrid_menu(api, 0)
+    api.async_get_features.return_value["hasMetering"] = True
+    api.async_get_metering.return_value = {}
+    coordinator = await setup(hass, entry)
+    coordinator._hourly_due = 0
+    await _poll(hass, coordinator)
+    api.async_get_metering.assert_awaited_once()
+    coordinator._hourly_due = coordinator._daily_due = coordinator._inventory_due = 0
+    await _press_refresh(hass)
+    assert api.async_get_metering.await_count == 2
+    assert api.async_get_galevo_plant_menu.await_count == 2
+    assert api.async_get_galevo_bus_devices.await_count == 2
+    assert api.async_get_galevo_time_prog.await_count == 3
+    assert api.async_get_galevo_consumption_sequences.await_count == 3
+    api.async_read_features.assert_awaited_once()
+
+
+async def test_live_group_requires_usable_reading_and_recovers(hass, monkeypatch):
+    api, _ = fake_gateway(monkeypatch)
+    addresses = BSB_DISCOVERY_GROUPS["heat_pump"]
+    sample = {"valueAsNumber": 75, "unit": "°F"}
+    api.async_get_bsb_points.side_effect = lambda ids: (
+        {"5834029": dict(sample)} if ids == addresses else {}
+    )
+    coordinator = await setup(hass, make_entry(hass))
+    await _poll(hass, coordinator)
+    assert api.async_get_bsb_points.await_args_list.count(call(addresses)) == 1
+    sample.update(valueAsNumber=0, unit="°C")
+    coordinator._hourly_due = 0
+    await _poll(hass, coordinator)
+    entity = row(hass, "heat_pump_flow_temperature").entity_id
+    assert float(hass.states.get(entity).state) == 0
+    sample["osv"] = True
+    await _poll(hass, coordinator)
+    assert hass.states.get(entity).state == "unavailable"
+    sample.update(valueAsNumber=24, osv=False)
+    await _poll(hass, coordinator)
+    assert float(hass.states.get(entity).state) == 24
+    assert api.async_get_bsb_points.await_args_list.count(call(addresses)) == 4

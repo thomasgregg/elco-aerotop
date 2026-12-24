@@ -245,6 +245,16 @@ def bsb_point_available(point: Any) -> bool:
     return True
 
 
+def bsb_temperature(point: Any) -> float | None:
+    """Decode a usable controller temperature in degrees Celsius."""
+    if not bsb_point_available(point) or point.get("unit") not in (None, "", "°C", "C"):
+        return None
+    value = bsb_point_value(point)
+    if isinstance(value, str):
+        value = value.strip().removesuffix("°C")
+    return parse_number(value)
+
+
 def bsb_live_number(point: Any, *, unit: str | None = None) -> float | None:
     """Read the portal's engineering value, honoring text and out-of-service markers."""
     if not bsb_point_available(point) or point.get("enumOptions") or point.get("fields"):
@@ -1000,3 +1010,4 @@ class ElcoData:
     discovery: ReadOnlyDiscovery = field(default_factory=ReadOnlyDiscovery)
     captured_at: datetime = field(default_factory=lambda: datetime.now(UTC), compare=False)
     unavailable_zones: tuple[int, ...] = ()
+    dhw_period_at_capture: str | None = None

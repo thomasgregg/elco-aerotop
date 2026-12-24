@@ -287,7 +287,8 @@ def _coordinator(api: FakeApi | None = None) -> ElcoDataUpdateCoordinator:
     )
     coordinator._features = {}
     coordinator._zone_numbers = [1]
-    coordinator._polls_until_slow_discovery = 1
+    coordinator._hourly_due = coordinator._daily_due = float("inf")
+    coordinator._initial_discovery_complete = True
     coordinator.data = _data()
     return coordinator
 
@@ -1018,13 +1019,13 @@ async def test_optional_rate_limit_stops_discovery_until_retry_after() -> None:
 async def test_write_refresh_does_not_launch_slow_discovery() -> None:
     coordinator = _coordinator()
     coordinator._initial_discovery_complete = True
-    coordinator._polls_until_slow_discovery = 0
+    coordinator._hourly_due = 0
     coordinator.start_deferred_discovery = AsyncMock()
 
     await coordinator._async_refresh_after_write()
 
     assert coordinator._write_refresh_task is None
-    assert coordinator._polls_until_slow_discovery == 0
+    assert coordinator._hourly_due == 0
     coordinator.start_deferred_discovery.assert_not_called()
 
 

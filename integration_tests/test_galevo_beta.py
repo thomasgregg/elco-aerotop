@@ -2410,7 +2410,7 @@ async def test_schedule_aware_rejects_combined_mode_and_temperature(hass, galevo
 @pytest.mark.freeze_time("2026-12-07T18:30:00Z", real_asyncio=True)
 async def test_schedule_aware_companion_limits_follow_active_route(hass, galevo_fixture, freezer):
     """Bounds mirror the companion constraint: reduced never above comfort."""
-    _, entry, items, heater = await _setup_schedule_aware_heater(hass, galevo_fixture)
+    api, entry, items, heater = await _setup_schedule_aware_heater(hass, galevo_fixture)
 
     # Monday 19:30 Berlin — reduced window: the economy setpoint is edited and
     # cannot exceed the current comfort value of 53.
@@ -2426,6 +2426,7 @@ async def test_schedule_aware_companion_limits_follow_active_route(hass, galevo_
     attributes = hass.states.get(heater).attributes
     assert attributes["min_temp"] == 40
     assert attributes["max_temp"] == 60
+    api.async_get_galevo_time_prog.assert_awaited_once_with("Dhw")
 
 
 @pytest.mark.freeze_time("2026-12-07T18:30:00Z", real_asyncio=True)

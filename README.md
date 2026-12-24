@@ -74,7 +74,7 @@ In **Edit card → Diagram appearance → Heat pump symbol**, choose **Fan** (de
 | **Room heating and cooling** | A thermostat per supported zone. Cooling controls follow the controller's cooling-active flag. | A thermostat per supported zone. The selected plant mode determines whether the thermostat controls heating or cooling. |
 | **Zone temperature targets** | Adjust comfort and reduced temperatures in the active season. | Adjust comfort and reduced temperatures in the active season. |
 | **Domestic hot water** | Native water heater with Off, On, and Eco where offered, plus comfort and reduced targets. | Native water heater with Disabled, Time Based, and Always active. Adjust scheduled comfort and economy, or the always-active target. |
-| **Tank charge mode** | — | [Hybrid systems](docs/discovery.md#hybrid-tank-charge-mode) can show Standard, Heat pump only or Fast. This read-only sensor updates roughly hourly. |
+| **Tank charge mode** | — | [Hybrid systems](docs/discovery.md#hybrid-tank-charge-mode) can show Standard, Heat pump only or Fast. This read-only sensor updates daily and on **Refresh**. |
 | **Whole-system mode** | — | Select from the plant's offered modes, such as Summer, Winter, Heating Only, Cooling, Cooling Only, and Off. |
 | **Holidays** | View holidays in a read-only zone calendar. Start, extend, or cancel the current holiday. Zone 1 offers Reduced or Frost protection. | Enter plant-wide start and end dates. Use the Holiday switch to submit or cancel the period. |
 | **Heating configuration** | Frost-protection temperature, heating-curve slope, and summer/winter limit. | Heating and cooling flow temperatures and offsets, plus automatic thermoregulation. |
@@ -294,14 +294,21 @@ Galevo offers the following options when supported. Both are off by default.
 - [Schedule-aware editing](docs/entities.md#schedule-aware-hot-water-target-opt-in) makes the water heater follow the current period. An automation setting 42 °C at night during a reduced period would then change the economy target. Leave this off to keep editing scheduled comfort in Time Based mode.
 - On EM20 systems, the [experimental charging estimate](docs/entities.md#estimated-charging-trial) uses tank temperature and flow. Enable **Estimated DHW charging** on the device to see the result. The card's [hot-water priority](docs/flow-card.md#hot-water-priority) setting only changes the diagram.
 
-The polling interval controls the normal plant, zone, and system-item refresh, including **Plant status**,
-**Gateway online**, **Controller error**, and **Controller error count**. Press **Refresh** to
-check for new or cleared warnings before the next scheduled poll. The slower read-only
-discovery tasks for the Galevo hot-water program, maintenance, monitoring, controller readings and
-energy history—run once in the background after setup and then approximately every 60 minutes.
-Their cadence is calculated from the selected polling interval, so choosing a shorter normal poll
-does not make these controller-heavy requests run unnecessarily often, and the one-hour default
-does not postpone them for 12 hours.
+Each gateway uses one polling interval. The first successful poll starts background discovery.
+After that, the coordinator checks elapsed time on each successful poll and reads each due group once.
+
+| When | What updates |
+|---|---|
+| Configured interval | Plant and zone readings, operating controls, warnings, EM20 status and confirmed live BSB measurements |
+| Hourly | Hot-water program, maintenance, monitoring, controller clock, rolling energy reports, runtime and energy counters |
+| Every 24 hours | Tank charge mode, separate BSB settings, equipment details, bus inventory and annual records |
+| **Refresh** button | Current readings, controller settings and the Galevo hot-water program. The button leaves the hourly and daily schedules in place. |
+| After a write | Fresh confirmation of the affected setting through its existing command path |
+
+For example, with five-minute polling, a supported BSB flow temperature updates every five
+minutes. A change to tank charge mode in the portal can take a day to appear. Press
+**Refresh** on the ELCO device to check it sooner. See [refresh timing](docs/discovery.md#refresh-timing)
+for the full list and exceptions.
 
 The integration reloads automatically when options change. A successful write requests
 a core refresh to confirm the command. That readback skips the optional plant-header and
@@ -409,10 +416,9 @@ off-season comfort controls keep their IDs and appear as unavailable.
 - On BSB heat pumps, a separate read checks the five generator measurements. Once the gateway
   supplies a usable value, this batch runs after regular polls. Each sensor appears on its
   first valid reading. See [live generator readings](docs/entities.md#bsb-live-generator-readings).
-- The Galevo hot-water schedule, maintenance, monitoring and energy history refresh in a deferred
-  background cycle approximately every 60 minutes, independently of the selected normal polling
-  interval. Their first deferred refresh starts after the first successful core snapshot, including
-  when that snapshot follows a failed poll.
+- [Background readings](docs/discovery.md#refresh-timing) start after the first successful
+  snapshot, including when that snapshot follows a failed poll. Each gateway keeps its own
+  schedule. Server backoff and an ongoing command can delay optional reads.
 - The controller error sensors become unavailable when Remocon fails to return an error list.
   An empty list reports a count of zero and turns the binary sensor off. Both sensors recover
   under their existing IDs when the error list returns.

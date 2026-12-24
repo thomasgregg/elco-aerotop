@@ -310,7 +310,7 @@ Malformed programs, fractional or undocumented levels, and slice starts outside 
 make the sensor unavailable until a valid revision arrives. The state flips locally
 exactly at each program window boundary without waiting for the next poll and without
 extra gateway requests, across midnight and daylight-saving transitions; a revised program
-propagates with the slow discovery refresh and re-arms the next transition. Times are
+arrives on the hourly check or **Refresh** and re-arms the next transition. Times are
 evaluated in Home Assistant's configured time zone, which the plant clock is expected to
 share.
 
@@ -648,7 +648,10 @@ Changing the first BSB heating circuit's mode, Comfort
 setpoint, or Reduced setpoint through Home Assistant queues a single read of line 700,
 710, or 712 respectively after the core refresh. The diagnostic shows the controller's
 returned value, including an unchanged value. A failed or missing read makes that
-diagnostic unavailable. External changes are picked up by normal background discovery.
+diagnostic unavailable. Changes made outside Home Assistant appear on the thermostat at
+the normal polling interval. The separate raw diagnostic lines update every 24 hours
+or when you press **Refresh**. The same schedule applies to 714, 720, 730 and the holiday
+operating level. A write to one of these controls still verifies the affected point immediately.
 
 **Source outlet temperature minimum** is a read-only temperature sensor. The first read runs
 after setup, and subsequent reads run about once an hour. The sensor appears after the first
@@ -706,7 +709,7 @@ must be positive. Explicit zero-consumption months can be valid. Missing months,
 duplicate rows, or unavailable web metering leave the estimate unavailable. An already
 registered entity keeps its ID and recovers when a valid report returns.
 
-The web report is an optional background read after normal discovery. If the sensor is
+The web report is read at startup and every 24 hours. If the sensor is
 missing, check **Energy produced** and **Electricity** in the Remocon web portal for the
 previous year, then check the `metering` probe status in the integration's redacted
 diagnostics. `unavailable:incomplete_previous_year` means the response didn't contain a

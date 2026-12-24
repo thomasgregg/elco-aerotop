@@ -34,7 +34,7 @@ async def setup(hass, entry):
 
 
 async def refresh(hass, coordinator):
-    coordinator._polls_until_slow_discovery = 0
+    coordinator._hourly_due = coordinator._daily_due = 0
     await coordinator.async_refresh()
     await hass.async_block_till_done(wait_background_tasks=True)
 
@@ -317,7 +317,7 @@ async def test_unload_during_inventory_cancels_pending_read(hass, monkeypatch):
 
     api.async_read_features.side_effect = blocked
     coordinator._inventory_due = 1
-    coordinator._polls_until_slow_discovery = 0
+    coordinator._hourly_due = 0
     await coordinator.async_refresh()
     async with asyncio.timeout(3):
         await started.wait()

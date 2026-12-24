@@ -19,6 +19,35 @@ raw snapshots, program times and the former `response_schema` inventory are omit
 | Controller health | Line 7000 maintenance, automated monitoring and boiler details | Menu readings and bus inventory |
 | Energy | Controller totals, counters and annual records where supported | Consumption series and previous-year web metering where supported |
 
+### Refresh timing
+
+Each gateway has a single Home Assistant polling coordinator. The first successful poll
+starts all supported groups. After setup the coordinator checks elapsed time on each poll.
+A missed deadline runs once at the next opportunity. Shorter recovery intervals, a write
+readback and the **Refresh** button do not count as extra hours. The default polling
+interval is one hour. Reloading an entry restarts its schedule.
+
+| Frequency | BSB | Galevo |
+|---|---|---|
+| Configured polling interval | Plant, zones, system items, plant health, live generator values, operating status and Q3, confirmed flow and return temperatures, cooling circuit 2 and fallback pressure when needed | Plant, zones, system items, plant health and EM20 status |
+| Hourly | Maintenance message, automated monitoring, controller clock, stored source outlet minimum, compressor and heater counters, cumulative energy, and discovery of unsupported live batches | DHW weekly program, gateway signal, online outdoor temperature and rolling consumption reports |
+| Every 24 hours | Plant, account and boiler details, raw circuit settings (700, 710, 712, 714, 720, 730), holiday level and the ten annual record groups | Plant metadata, bus inventory, hybrid tank charge mode and previous-year web metering |
+
+Feature inventory is checked at most once per day per loaded gateway. Its first read supplies
+the initial feature flags. If a batch already carries a setting alongside live values, the
+integration uses that response. For example, the Galevo mobile request includes `HybridMode`
+and `SavingEcologyLogic`. BSB thermostat values update with the normal poll even though their
+separate raw diagnostic lines follow the settings schedule.
+
+- **Refresh** on the device also requests the BSB circuit and holiday settings or the Galevo
+  tank charge mode and DHW program. It does not force the annual reports or feature inventory.
+- A successful write checks the affected values immediately. Existing gateway and endpoint
+  backoff still applies. An interrupted background pass can retry on the next hourly cycle.
+- The weekly program changes the active period locally at each boundary. No cloud call is
+  needed for that transition. Schedule-aware edits still verify the program before writing.
+- A batch keeps its last result between scheduled reads. A new response replaces the requested
+  group, so omitted readings cannot be mistaken for fresh data. Other groups keep their values.
+
 ### Hybrid tank charge mode
 
 On a Galevo hybrid with visible domestic hot water, **Tank charge mode** shows
@@ -27,7 +56,7 @@ Standard, Heat pump only and Fast describe how the system meets hot-water demand
 Selecting Fast in the portal does not by itself start a charge on the reported system.
 
 The integration makes one optional menu request during background discovery at startup
-and roughly once an hour. It creates the sensor after a valid reading. A failed request
+and every 24 hours. Press **Refresh** to check it sooner. The first valid reading creates the sensor. A failed request
 or an unrecognized mode makes a previously confirmed sensor unavailable until recovery.
 Diagnostics reuse the cached codes in `data.discovery.plant_menu`. The `read_only` flag
 here describes the Home Assistant sensor. Changes still go through the app or portal.
@@ -81,8 +110,7 @@ queried on BSB heat pumps independently of that flag too. Look for the returned 
 
 The export includes only the bus-device count. The local bus inventory sensor is unchanged.
 
-Galevo publishes its other optional data before attempting web metering. This read follows
-the deferred discovery schedule and contributes only the estimated factor and year. The
+Galevo publishes its other optional data before attempting web metering. This daily read contributes only the estimated factor and year. The
 `metering` probe status records failures or missing full-year coverage independently of
 the gateway's current heating and hot-water readings.
 
