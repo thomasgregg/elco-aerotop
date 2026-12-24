@@ -194,6 +194,7 @@ async def async_get_config_entry_diagnostics(
     """Return redacted diagnostics."""
     coordinator = entry.runtime_data
     pressure = await coordinator.async_pressure_inputs()
+    tank_check = await coordinator.async_hybrid_tank_check()
     schedule_checks = await coordinator.async_schedule_checks()
     snapshot = _snapshot(coordinator.data) if coordinator.data is not None else None
     secrets = {
@@ -203,6 +204,7 @@ async def async_get_config_entry_diagnostics(
     }
     return {
         **({"pressure_inputs": pressure} if pressure else {}),
+        **({"hybrid_tank_check": sanitize_diagnostics(tank_check, secrets)} if tank_check else {}),
         "schedule_checks": schedule_checks,
         "capability_review": _capability_review(hass, entry),
         "status": "waiting_for_first_snapshot" if snapshot is None else "snapshot_available",

@@ -3,7 +3,10 @@
 import json
 from pathlib import Path
 
-from custom_components.elco_aerotop.diagnostic_utils import sanitize_diagnostics
+from custom_components.elco_aerotop.diagnostic_utils import (
+    hybrid_tank_candidates,
+    sanitize_diagnostics,
+)
 
 
 def test_diagnostics_redact_identifiers_and_known_secrets() -> None:
@@ -122,3 +125,15 @@ def test_real_gateway_fixture_is_anonymized_and_preserves_sentinel_fields() -> N
     assert fixture["get_data"]["zoneData"]["coolComfortTemp"]["value"] == 0
     assert fixture["system_items"]["ChFlowTemp:0"]["readOnly"] is True
     assert "<redacted>" in json.dumps(fixture)
+
+
+def test_tank_candidates_reject_untrusted_labels_and_non_enum_values():
+    invalid = ["private", True, 1.5, 16, -1, float("inf"), float("nan"), {}, None]
+    for value in invalid:
+        item = {"value": value, "options": [0, value], "readOnly": "private"}
+        assert hybrid_tank_candidates({"TankMode:0": item, "private:0": item}) == {
+            "TankMode": {"value": None}
+        }
+    valid = {"options": [0.0, 1.0], "value": 0.0, "readOnly": True}
+    assert hybrid_tank_candidates({"DhwMode:0": valid, "TankMode:1": valid}) == {}
+    assert len(hybrid_tank_candidates({f"other{i}:0": valid for i in range(50)})) == 24

@@ -19,6 +19,24 @@ raw snapshots, program times and the former `response_schema` inventory are omit
 | Controller health | Line 7000 maintenance, automated monitoring and boiler details | Menu readings and bus inventory |
 | Energy | Controller totals, counters and annual records where supported | Consumption series and previous-year web metering where supported |
 
+### Hybrid tank charge mode trial
+
+On a Galevo hybrid with visible hot water, downloading diagnostics requests one uncached
+web home-screen snapshot. There is no extra polling. The check yields to busy gateways
+and respects rate limits. It does not change settings or affect the charging estimate.
+
+For [#52](https://github.com/thomasgregg/elco-aerotop/issues/52), compare the
+`hybrid_tank_check` section with the mode shown in the ELCO app. Record each mode as
+you use it normally. Share only this section and the corresponding mode. No need to
+enable writes, force a charge or upload the whole file.
+
+The check shows possible plant-wide settings absent from the normal mobile request.
+It retains small numeric codes, option lists and permission or availability flags.
+Unrecognized enum names appear as stable `option_…` aliases. Labels and raw responses
+stay private. An empty `candidates` object means this web response did not identify a
+candidate. The app may use a different endpoint. If the check was skipped, try again
+later, after normal polling resumes.
+
 ### Schedule checks
 
 Only Galevo needs the hot-water program during regular discovery. It also checks the program

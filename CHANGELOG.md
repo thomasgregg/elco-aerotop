@@ -2,6 +2,10 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.18b1
+
+- Add an on-demand, read-only [tank charge mode check](docs/discovery.md#hybrid-tank-charge-mode-trial) for Galevo hybrids. Regular polling, controls and EM20 charging estimates are unchanged.
+
 ## 0.5.17
 
 - BSB gateways skip duplicate plant data, unused cloud maintenance and metering requests, and unused controller points. Maintenance codes, monitoring, annual performance and holiday settings remain available where supported.

@@ -690,3 +690,17 @@ async def test_program_7_wire_response_decodes_into_correct_levels():
     method, url, _ = session.calls[-1]
     assert method == "GET"
     assert "/remote/timeProgs/SYNTHETIC_GW/7" in url
+
+
+async def test_hybrid_diagnostic_reads_uncached_web_items_without_writing():
+    item = {"id": "TankMode", "zn": 0, "value": 0}
+    zone = {"id": "TankMode", "zn": 1, "value": 2}
+    client, session = _client(FakeResponse(json_data={"data": {"items": [item, zone]}}))
+    items, _ = await client.async_get_galevo_home_items({"hybridSys": True}, 1, use_cache=False)
+    assert items == {"TankMode:0": item, "TankMode:1": zone}
+    [(method, url, kwargs)] = session.calls
+    assert method == "POST"
+    assert url.endswith("/R2/PlantHome/GetData/SYNTHETIC_GW")
+    assert kwargs["json"]["useCache"] is False
+    assert kwargs["json"]["filter"]["dhw"] is True
+    assert not client.last_system_items

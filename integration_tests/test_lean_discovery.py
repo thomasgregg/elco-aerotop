@@ -35,6 +35,8 @@ async def test_bsb_reads_only_consumed_points_and_keeps_health(hass, monkeypatch
         {"328993", "2950565", "5838456", "5838457", "329138", "460210", "329139"}
     )
     report = await async_get_config_entry_diagnostics(hass, entry)
+    assert "hybrid_tank_check" not in report
+    api.async_get_galevo_home_items.assert_not_awaited()
     assert "ChZn1" in report["schedule_checks"]
     assert "Dhw" in report["schedule_checks"]
     assert not coordinator.data.discovery.schedules
@@ -60,6 +62,7 @@ async def test_galevo_retains_live_batch_and_only_polls_dhw(hass, galevo_fixture
             return {"348": {"value": 33}}
         return {"119": {"value": 0}, "130": {"value": -1}, "348": {"value": 77}, "250": {}}
 
+    api.async_get_galevo_home_items.return_value = ({}, {})
     api.async_get_menu_items.side_effect = menu
     coordinator = await setup(hass, entry)
     await refresh(hass, coordinator)
@@ -74,6 +77,8 @@ async def test_galevo_retains_live_batch_and_only_polls_dhw(hass, galevo_fixture
     assert api.async_get_galevo_time_prog.await_args_list == ([] if hidden else [call("Dhw")] * 2)
     report = await async_get_config_entry_diagnostics(hass, entry)
     assert "ChZn1" in report["schedule_checks"]
+    assert ("hybrid_tank_check" in report) is not hidden
+    assert api.async_get_galevo_home_items.await_count == int(not hidden)
     assert "Dhw" not in report["schedule_checks"]
     api.async_get_schedule.assert_not_awaited()
 
@@ -174,3 +179,59 @@ async def test_diagnostic_schedule_timeout_and_cancel_release_the_gateway(hass, 
     assert await coordinator.async_schedule_checks() == {}
     assert await coordinator.async_pressure_inputs() is None
     assert api.async_get_schedule.await_count == 2
+
+
+async def test_hybrid_check_is_fresh_private_and_independent_of_polling(hass, galevo_fixture):
+    api, entry, _ = galevo_fixture
+    features = {**api.async_get_features.return_value, "hybridSys": True, "hasEm20": False}
+    api.async_get_features.return_value = features
+    coordinator = await setup(hass, entry)
+    await refresh(hass, coordinator)
+    api.async_get_galevo_home_items.assert_not_awaited()
+    snapshot = coordinator.data
+    for value in (0, 2, 1, 0):
+        mode = {"value": value, "options": [0, 1, 2], "readOnly": False}
+        items = {
+            "DhwChargeMode:0": {**mode, "optTexts": ["PRIVATE_LABEL"], "sn": "PRIVATE_ID"},
+            "DhwMode:0": mode,
+            "ZoneName:1": mode,
+            "PRIVATE_FIELD:0": mode,
+            "PRIVATE_TEXT:0": {"value": "PRIVATE_VALUE"},
+        }
+        api.async_get_galevo_home_items.return_value = (items, {"owner": "PRIVATE_OWNER"})
+        report = await async_get_config_entry_diagnostics(hass, entry)
+        check = report["hybrid_tank_check"]
+        assert check["status"] == "received"
+        assert "PRIVATE" not in json.dumps(report)
+        candidates = check["candidates"]
+        assert candidates["DhwChargeMode"] == mode
+        assert len(candidates) == 2
+        assert any(key.startswith("option_") for key in candidates)
+        assert coordinator.data is snapshot
+        assert "DhwChargeMode:0" not in snapshot.discovery.system_items
+        api.async_get_galevo_home_items.assert_awaited_with(features, 1, use_cache=False)
+    assert api.async_get_galevo_home_items.await_count == 4
+
+
+async def test_hybrid_check_skips_busy_entries_and_respects_backoff(hass, galevo_fixture):
+    api, entry, _ = galevo_fixture
+    api.async_get_features.return_value = {**api.async_get_features.return_value, "hybridSys": True}
+    coordinator = await setup(hass, entry)
+    check = coordinator.async_hybrid_tank_check
+    for lock in (coordinator._gateway_lock, coordinator._command_lock, coordinator._discovery_lock):
+        async with lock:
+            assert await check() == {"status": "skipped_busy"}
+    api.async_get_galevo_home_items.assert_not_awaited()
+    api.async_get_galevo_home_items.side_effect = [
+        TimeoutError(),
+        asyncio.CancelledError(),
+        ElcoResponseError("private", status=429, retry_after=90),
+    ]
+    assert await check() == {"status": "timeout"}
+    with pytest.raises(asyncio.CancelledError):
+        await check()
+    assert not coordinator._gateway_lock.locked()
+    assert await check() == {"status": "unavailable:http_429"}
+    assert await check() == {"status": "skipped_backoff"}
+    assert api.async_get_galevo_home_items.await_count == 3
+    assert coordinator.last_update_success

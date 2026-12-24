@@ -687,6 +687,8 @@ class ElcoApiClient:
         self,
         features: dict[str, Any],
         zone_number: int,
+        *,
+        use_cache: bool = True,
     ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
         """Fetch the Galevo home-screen item set for one zone.
 
@@ -708,7 +710,7 @@ class ElcoApiClient:
                     "zone": True,
                     "dhw": True,
                 },
-                "useCache": True,
+                "useCache": use_cache,
                 "zone": zone_number,
             },
             retry_auth=False,
@@ -719,7 +721,7 @@ class ElcoApiClient:
         if not isinstance(items_list, list):
             raise ElcoResponseError("Galevo home data returned an unexpected payload")
         items = {
-            f"{item['id']}:{item.get('zone', 0)}": item
+            f"{item['id']}:{item.get('zone', item.get('zn', 0))}": item
             for item in items_list
             if isinstance(item, dict) and item.get("id") is not None
         }
