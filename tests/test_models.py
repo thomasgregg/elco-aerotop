@@ -357,7 +357,7 @@ def test_room_probe_fault_masks_retained_galevo_zone_temperature():
     [
         (0, "integer", ()),
         ("0", "string", ()),
-        (0.0, "float", ("unsupported_value_type",)),
+        (0.0, "float", ()),
         ("0.0", "string", ("noncanonical_value",)),
         (" 0 ", "string", ("noncanonical_value",)),
         ("00", "string", ("noncanonical_value",)),
@@ -373,7 +373,8 @@ def test_menu_diagnostics_distinguish_equivalent_readings(raw, kind, blockers):
         with pytest.raises(ValueError, match="read-only"):
             mode.validate_change(0)
     else:
-        assert mode.raw_value == raw and type(mode.raw_value) is type(raw)
+        assert mode.raw_value == raw
+        assert type(mode.raw_value) is (str if kind == "string" else int)
         mode.validate_change(0)
 
 
@@ -392,8 +393,9 @@ def test_menu_diagnostics_distinguish_equivalent_readings(raw, kind, blockers):
         ("isAvailable", True),
     ],
 )
-def test_menu_permission_checks_preserve_boolean_semantics(name, expected):
-    item = {"value": 0, "options": [0], "readOnly": False}
+@pytest.mark.parametrize("value", [0, 0.0])
+def test_menu_permission_checks_preserve_boolean_semantics(name, expected, value):
+    item = {"value": value, "options": [0], "readOnly": False}
     for flag, safe in (
         (expected, expected),
         (None, None),
@@ -410,6 +412,12 @@ def test_menu_permission_checks_preserve_boolean_semantics(name, expected):
         assert mode.write_blockers == (
             () if flag is expected else (f"{name}_must_be_{str(expected).lower()}",)
         )
+
+
+@pytest.mark.parametrize("value", [0.5, 1.0000000000000002, float("inf"), float("-inf"), 3.0])
+def test_menu_never_rounds_or_accepts_unoffered_float_codes(value):
+    item = {"value": value, "readOnly": False, "options": [0.0, 1.0]}
+    assert plant_menu_select(item, {0: "first", 1: "second", 3: "unoffered"}) is None
 
 
 def test_plant_menu_requires_known_distinct_codes_and_ignores_labels():

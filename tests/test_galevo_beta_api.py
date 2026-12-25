@@ -737,20 +737,26 @@ def _menu_mode(previous, **fields):
     return mode
 
 
-@pytest.mark.parametrize(("previous", "target"), [("0", 2), (2, 0), (0, 1)])
-async def test_plant_menu_submit_preserves_wire_types(previous, target):
+@pytest.mark.parametrize(
+    ("previous", "target", "wire_previous"),
+    [("0", 2, "0"), (2, 0, 2), (0, 1, 0), (0.0, 2, 0), (2.0, 1, 2), (1.0, 0, 1)],
+)
+async def test_plant_menu_submit_preserves_wire_types(previous, target, wire_previous):
     client, session = _client(FakeResponse(json_data={"success": True}))
     await client.async_set_galevo_plant_menu("U6_9_3", _menu_mode(previous), target)
     [(method, url, kwargs)] = session.calls
     assert method == "POST"
     assert url.endswith("/R2/PlantMenu/Submit/SYNTHETIC_GW?userActivity=SaveOtherSettings")
-    assert kwargs["json"] == [{"id": "U6_9_3", "value": str(target), "prevValue": previous}]
+    assert kwargs["json"] == [{"id": "U6_9_3", "value": str(target), "prevValue": wire_previous}]
+    assert type(kwargs["json"][0]["prevValue"]) is type(wire_previous)
 
 
 async def test_plant_menu_rejects_unreviewed_or_disallowed_changes(monkeypatch):
     client, session = _client()
     for current, value in (
         (_menu_mode("0", readOnly=True), 2),
+        (_menu_mode(0.0, readOnly=True), 2),
+        (_menu_mode(0.0, readOnly=None), 2),
         (_menu_mode(0, ro=True), 2),
         (_menu_mode(0, isReadOnly=True), 2),
         (_menu_mode(0, writable=False), 2),

@@ -582,7 +582,7 @@ def _menu_value_type(value: Any) -> str:
 
 @dataclass(frozen=True, slots=True)
 class PlantMenuMode(SelectVariable):
-    """Keep the original representation for R2's prevValue field."""
+    """Keep the R2 prevValue and the original diagnostic type separately."""
 
     raw_value: str | int | None = None
     value_type: str = "missing"
@@ -627,15 +627,18 @@ def plant_menu_select(item: dict[str, Any], states: dict[int, str]) -> PlantMenu
         flags.append((name, safe_flag))
         if flag is not expected:
             blockers.append(f"{name}_must_be_{str(expected).lower()}")
-    if type(raw) not in (str, int):
+    # The portal sends numeric prevValue as an integer, even when Refresh returns
+    # a float. The exact integer and offered-option checks above rule out rounding.
+    previous = int(value) if type(raw) is float else raw
+    if type(previous) not in (str, int):
         blockers.append("unsupported_value_type")
-    elif str(raw) != str(int(value)):
+    elif str(previous) != str(int(value)):
         blockers.append("noncanonical_value")
     return PlantMenuMode(
         value=int(value),
         options=tuple(options.values()),
         read_only=bool(blockers),
-        raw_value=None if blockers else raw,
+        raw_value=None if blockers else previous,
         value_type=_menu_value_type(raw),
         permission_flags=tuple(flags),
         write_blockers=tuple(blockers),

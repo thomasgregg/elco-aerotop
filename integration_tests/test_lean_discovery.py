@@ -282,19 +282,31 @@ async def test_hybrid_diagnostics_explain_hidden_select_without_raw_data(hass, g
     api.async_set_galevo_plant_menu.assert_not_awaited()
 
 
-async def test_hybrid_select_uses_fresh_value_and_only_reads_one_setting(hass, galevo_fixture):
+@pytest.mark.parametrize("float_codes", [False, True])
+async def test_hybrid_select_uses_fresh_value_and_only_reads_one_setting(
+    hass, galevo_fixture, float_codes
+):
     api, entry, _ = galevo_fixture
-    _hybrid_menu(api, 0)
+    _hybrid_menu(api, 0.0 if float_codes else 0)
     coordinator = await setup(hass, entry)
     sensor = row(hass, "tank_charge_mode").entity_id
     control = row(hass, "tank_charge_mode", "select").entity_id
     deadlines = (coordinator._hourly_due, coordinator._daily_due)
     item = api.async_get_galevo_plant_menu.return_value["U6_9_3"]
-    item["value"] = "1"  # Changed in the portal since discovery.
+    if float_codes:
+        report = await async_get_config_entry_diagnostics(hass, entry)
+        mode = report["data"]["discovery"]["plant_menu"]["tank_charge_mode"]
+        assert mode["value_type"] == "float" and mode["permission_flags"] == {"readOnly": False}
+        assert not mode["read_only"] and not mode["write_blockers"]
+        assert hass.states.get(control).state == "standard"
+    else:
+        item["value"] = "1"  # Changed in the portal since discovery.
 
     async def submit(parameter, current, value):
         assert parameter == "U6_9_3" and current.raw_value == item["value"]
-        item["value"] = value
+        if float_codes:
+            assert type(current.raw_value) is int
+        item["value"] = float(value) if float_codes else value
 
     api.async_set_galevo_plant_menu.side_effect = submit
     for target in ("fast", "heat_pump_only", "standard"):

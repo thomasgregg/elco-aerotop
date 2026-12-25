@@ -450,8 +450,11 @@ items via `POST /R2/PlantMenu/Submit/{gw}?userActivity=SaveOtherSettings`
 with `[{id: "U6_9_0", value: 52, prevValue: 53}]` (browser capture).
 
 For **Tank charge mode** (6.9.3), the [portal save test](https://github.com/thomasgregg/elco-aerotop/issues/52#issuecomment-8049566851)
-confirmed the same route with a single entry. The new value is a string. Preserve
-the type of the previous code from the fresh menu read. Both forms were observed.
+confirmed the same route with a single entry. The new value is a string. For
+`prevValue`, keep canonical code strings and send numeric codes as integers.
+[Some gateways return whole-number floats](https://github.com/thomasgregg/elco-aerotop/issues/52#issuecomment-8068409067)
+such as `0.0` on refresh. Accept only finite, integral codes present in both the
+reviewed mapping and the gateway's options. Never round a fractional code.
 
 ```json
 [{"id":"U6_9_3","value":"2","prevValue":"0"}]

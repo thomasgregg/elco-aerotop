@@ -78,7 +78,8 @@ a problem.
   `readOnly` is different from an explicit `null`. Unexpected flag values are
   represented by their type to keep the contents private.
 - `value_type` distinguishes integer, float and string inputs even when the displayed
-  mode is identical. For example, `"0.0"` can be read as Standard but fails the
+  mode is identical. A numeric `0.0` is accepted as Standard when the gateway offers
+  it and permits changes. The string `"0.0"` remains readable but fails the
   `noncanonical_value` check for sending a change.
 
 ### Schedule checks

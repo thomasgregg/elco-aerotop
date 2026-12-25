@@ -2,6 +2,10 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.18b7
+
+- Restore the [Tank charge mode dropdown](docs/discovery.md#hybrid-tank-charge-mode) on writable Galevo hybrids that return numeric codes such as `0.0`. The shared PlantMenu decoder accepts whole-number floats for offered modes and preserves the original type in diagnostics. Thanks to the [reporter on #52](https://github.com/thomasgregg/elco-aerotop/issues/52#issuecomment-8068409067) for isolating the format.
+
 ## 0.5.18b6
 
 - Explain why a [Tank charge mode](docs/discovery.md#hybrid-tank-charge-mode) sensor can appear without a dropdown. Diagnostics include the value type, sanitized permission flags and all failed write checks from the cached PlantMenu reading. Write permissions and polling are unchanged.
