@@ -214,6 +214,7 @@ keep their entity IDs and enabled settings.
 | Zone `<zone>` cooling reduced temperature | `number.<device>_zone_<zone>_cooling_reduced_temperature` | Enabled | Cooling capability and a reduced value are returned | Write during cooling |
 | DHW mode | `select.<device>_dhw_mode` | Enabled when first added for an extra mode | The gateway offers a mode without a native mapping, or this select already exists | Read/write |
 | Zone `<zone>` mode | `select.<device>_zone_<zone>_mode` | Enabled when first added for an extra mode | The gateway offers a mode without a native mapping, or this select already exists | Read/write |
+| Tank charge mode | `select.<device>_tank_charge_mode` | Enabled | A Galevo hybrid explicitly allows changes to [menu 6.9.3](discovery.md#hybrid-tank-charge-mode) | Only the offered modes, with fresh state and readback |
 | Plant mode | `select.<device>_plant_mode` | Enabled | Galevo advertises a valid writable `PlantMode` item with options | Mobile `plantData/{gw}/mode` with fresh state and readback |
 | Scheduled hot water comfort temperature | `number.<device>_dhw_scheduled_comfort_temperature` | Existing registry setting | This number already exists. Available in Time Based mode with a writable, bounded comfort value and an economy value | Typed input, verified by reading back both scheduled setpoints |
 | Zone heating and cooling flow temperatures | `number.<device>_zone_<zone>_<season>_flow_temperature` | Enabled | Galevo returns the available flow item and permits writing | Typed input |

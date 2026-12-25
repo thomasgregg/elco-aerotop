@@ -5,11 +5,17 @@ import json
 from unittest.mock import call
 
 import pytest
+from homeassistant.exceptions import HomeAssistantError
 from test_capability_discovery import refresh, row, setup
 from test_galevo_beta import galevo_fixture as galevo_fixture
 from test_lifecycle import fake_gateway, make_entry
 
-from custom_components.elco_aerotop.api import ElcoAuthenticationError, ElcoResponseError
+from custom_components.elco_aerotop import coordinator as coordinator_module
+from custom_components.elco_aerotop.api import (
+    ElcoAuthenticationError,
+    ElcoConnectionError,
+    ElcoResponseError,
+)
 from custom_components.elco_aerotop.const import BSB_DISCOVERY_GROUPS, MENU_ITEM_HP_STATUS_IDS
 from custom_components.elco_aerotop.diagnostics import async_get_config_entry_diagnostics
 
@@ -204,7 +210,8 @@ async def test_hybrid_sensor_follows_portal_and_diagnostics_use_cache(hass, gale
     _hybrid_menu(api, 0)
     coordinator = await setup(hass, entry)
     entity = row(hass, "tank_charge_mode")
-    assert entity and not row(hass, "tank_charge_mode", "select")
+    control = row(hass, "tank_charge_mode", "select")
+    assert entity and control
     await coordinator.async_refresh()
     api.async_get_galevo_plant_menu.assert_awaited_once_with(("U6_9_3",))
     for index, (value, label) in enumerate(
@@ -215,15 +222,142 @@ async def test_hybrid_sensor_follows_portal_and_diagnostics_use_cache(hass, gale
             await refresh(hass, coordinator)
         state = hass.states.get(entity.entity_id)
         assert state.state == label
+        assert hass.states.get(control.entity_id).state == ("unavailable" if value == 1 else label)
         assert state.attributes["options"] == ["standard", "heat_pump_only", "fast"]
         report = await async_get_config_entry_diagnostics(hass, entry)
         assert report["data"]["discovery"]["plant_menu"] == {
-            "tank_charge_mode": {"value": value, "read_only": True, "options": [2, 0, 1]}
+            "tank_charge_mode": {"value": value, "read_only": value == 1, "options": [2, 0, 1]}
         }
         assert "PRIVATE" not in json.dumps(report)
         assert "U6_9_3" not in coordinator.data.discovery.system_items
     assert api.async_get_galevo_plant_menu.await_count == 4
     api.async_get_galevo_home_items.assert_not_awaited()
+
+
+async def test_hybrid_select_uses_fresh_value_and_only_reads_one_setting(hass, galevo_fixture):
+    api, entry, _ = galevo_fixture
+    _hybrid_menu(api, 0)
+    coordinator = await setup(hass, entry)
+    sensor = row(hass, "tank_charge_mode").entity_id
+    control = row(hass, "tank_charge_mode", "select").entity_id
+    deadlines = (coordinator._hourly_due, coordinator._daily_due)
+    item = api.async_get_galevo_plant_menu.return_value["U6_9_3"]
+    item["value"] = "1"  # Changed in the portal since discovery.
+
+    async def submit(parameter, current, value):
+        assert parameter == "U6_9_3" and current.raw_value == item["value"]
+        item["value"] = value
+
+    api.async_set_galevo_plant_menu.side_effect = submit
+    for target in ("fast", "heat_pump_only", "standard"):
+        api.reset_mock()
+        await hass.services.async_call(
+            "select",
+            "select_option",
+            {"entity_id": control, "option": target},
+            blocking=True,
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert [name for name, _, _ in api.method_calls] == [
+            "async_get_galevo_plant_menu",
+            "async_set_galevo_plant_menu",
+            "async_get_galevo_plant_menu",
+        ]
+        assert api.async_get_galevo_plant_menu.await_args_list == [call(("U6_9_3",))] * 2
+        assert hass.states.get(sensor).state == hass.states.get(control).state == target
+        assert (coordinator._hourly_due, coordinator._daily_due) == deadlines
+
+    api.reset_mock()
+    await coordinator.async_set_galevo_plant_menu("U6_9_3", 0)
+    api.async_get_galevo_plant_menu.assert_awaited_once_with(("U6_9_3",))
+    api.async_set_galevo_plant_menu.assert_not_awaited()
+    await coordinator.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(control).state == "standard"
+    assert api.async_get_galevo_plant_menu.await_count == 1
+
+
+async def test_hybrid_overlapping_commands_use_the_last_confirmed_value(hass, galevo_fixture):
+    api, entry, _ = galevo_fixture
+    _hybrid_menu(api, "0")
+    coordinator = await setup(hass, entry)
+    item = api.async_get_galevo_plant_menu.return_value["U6_9_3"]
+    submitted = []
+
+    async def submit(parameter, current, value):
+        submitted.append((current.raw_value, value))
+        await asyncio.sleep(0)
+        item["value"] = value
+
+    api.async_set_galevo_plant_menu.side_effect = submit
+    await asyncio.gather(
+        coordinator.async_set_galevo_plant_menu("U6_9_3", 2),
+        coordinator.async_set_galevo_plant_menu("U6_9_3", 0),
+    )
+    assert submitted == [("0", 2), (2, 0)]
+    assert hass.states.get(row(hass, "tank_charge_mode").entity_id).state == "standard"
+
+
+async def test_hybrid_permissions_and_options_change_before_submit(hass, galevo_fixture):
+    api, entry, _ = galevo_fixture
+    _hybrid_menu(api, 0)
+    item = api.async_get_galevo_plant_menu.return_value["U6_9_3"]
+    del item["readOnly"]
+    coordinator = await setup(hass, entry)
+    assert not row(hass, "tank_charge_mode", "select")
+    item["readOnly"] = False
+    await coordinator.async_manual_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    control = row(hass, "tank_charge_mode", "select").entity_id
+    item.update(readOnly=True, value=1)
+    with pytest.raises(HomeAssistantError, match="read-only"):
+        await coordinator.async_set_galevo_plant_menu("U6_9_3", 2)
+    assert hass.states.get(control).state == "unavailable"
+    assert hass.states.get(row(hass, "tank_charge_mode").entity_id).state == "heat_pump_only"
+    item.update(readOnly=False, dropDownOptions=[0, 1])
+    with pytest.raises(HomeAssistantError, match="Unsupported"):
+        await coordinator.async_set_galevo_plant_menu("U6_9_3", 2)
+    assert hass.states.get(control).attributes["options"] == ["standard", "heat_pump_only"]
+    with pytest.raises(HomeAssistantError, match="Unsupported"):
+        await coordinator.async_set_galevo_plant_menu("U6_9_0", 1)
+    api.async_set_galevo_plant_menu.assert_not_awaited()
+
+
+@pytest.mark.parametrize("outcome", ["lost_reply", "stale", "rejected", "missing", "delay"])
+async def test_hybrid_confirmation_never_repeats_a_post(hass, galevo_fixture, monkeypatch, outcome):
+    api, entry, _ = galevo_fixture
+    monkeypatch.setattr(coordinator_module, "_DHW_CONFIRMATION_DELAYS", (0, 0))
+    _hybrid_menu(api, 0)
+    coordinator = await setup(hass, entry)
+    before = api.async_get_galevo_plant_menu.return_value
+    _hybrid_menu(api, "2")
+    after = api.async_get_galevo_plant_menu.return_value
+    api.reset_mock()
+    api.async_get_galevo_plant_menu.side_effect = [before, before, after]
+    if outcome == "lost_reply":
+        api.async_set_galevo_plant_menu.side_effect = ElcoConnectionError("timeout")
+    if outcome == "stale":
+        api.async_get_galevo_plant_menu.side_effect = [before] * 4
+    if outcome == "rejected":
+        api.async_set_galevo_plant_menu.side_effect = ElcoResponseError("denied", status=429)
+    if outcome == "missing":
+        api.async_get_galevo_plant_menu.side_effect = [before, ElcoConnectionError("offline")]
+
+    if outcome in {"lost_reply", "delay"}:
+        await coordinator.async_set_galevo_plant_menu("U6_9_3", 2)
+        expected = "fast"
+        assert api.async_get_galevo_plant_menu.await_count == 3
+    else:
+        with pytest.raises(HomeAssistantError):
+            await coordinator.async_set_galevo_plant_menu("U6_9_3", 2)
+        expected = "unavailable" if outcome == "missing" else "standard"
+        if outcome == "rejected":
+            assert coordinator._gateway_backoff()
+            assert api.async_get_galevo_plant_menu.await_count == 1
+    api.async_set_galevo_plant_menu.assert_awaited_once()
+    for domain in ("sensor", "select"):
+        assert hass.states.get(row(hass, "tank_charge_mode", domain).entity_id).state == expected
+    assert coordinator.last_update_success
 
 
 async def test_hybrid_menu_outage_and_recovery_preserve_entity(hass, galevo_fixture):

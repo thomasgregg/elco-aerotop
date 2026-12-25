@@ -15,7 +15,13 @@ from .bsb_controls import (
     HOLIDAY_OPERATING_LEVEL_OPTIONS,
     holiday_level_option,
 )
-from .const import GALEVO_PLANT_MODE_WRITE_ENABLED, GALEVO_WRITES_ENABLED, SYSTEM_TYPE_GALEVO
+from .const import (
+    GALEVO_HYBRID_DHW_MENU,
+    GALEVO_PLANT_MODE_WRITE_ENABLED,
+    GALEVO_WRITABLE_MENU_IDS,
+    GALEVO_WRITES_ENABLED,
+    SYSTEM_TYPE_GALEVO,
+)
 from .control_mapping import dhw_modes_are_mapped, zone_modes_are_mapped
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
@@ -135,6 +141,20 @@ def _create_entities(
             )
             if not zone_modes_are_mapped(zone.mode) or zone_select.has_registry_entry("select"):
                 entities.append(zone_select)
+    if galevo and GALEVO_WRITES_ENABLED:
+        for parameter, (key, _) in GALEVO_HYBRID_DHW_MENU.items():
+            if parameter not in GALEVO_WRITABLE_MENU_IDS:
+                continue
+            menu = ElcoModeSelect(
+                coordinator,
+                key,
+                lambda data, name=key: data.discovery.plant_menu.get(
+                    name, SelectVariable(None, read_only=True)
+                ),
+                partial(coordinator.async_set_galevo_plant_menu, parameter),
+            )
+            if menu.options or menu.has_registry_entry("select"):
+                entities.append(menu)
     if galevo and GALEVO_PLANT_MODE_WRITE_ENABLED:
         plant = ElcoModeSelect(
             coordinator,

@@ -47,6 +47,7 @@ from .const import (
     GALEVO_DHW_ITEM_IDS,
     GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED,
     GALEVO_HYBRID_DHW_MENU,
+    GALEVO_WRITABLE_MENU_IDS,
     GALEVO_WRITES_ENABLED,
     MENU_ITEM_BASE_IDS,
     MENU_ITEM_HP_STATUS_IDS,
@@ -68,6 +69,7 @@ from .metering import GalevoAnnualMetering, galevo_annual_metering
 from .models import (
     ElcoData,
     NumericVariable,
+    PlantMenuMode,
     PlantState,
     ReadOnlyDiscovery,
     SelectVariable,
@@ -489,15 +491,25 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             programs.append("Dhw")
         return programs, has_cooling
 
+    def _has_hybrid_dhw_menu(self) -> bool:
+        features = self._features or {}
+        return (
+            self._system_type() == SYSTEM_TYPE_GALEVO
+            and features.get("hybridSys") is True
+            and not features.get("dhwHidden")
+        )
+
+    @staticmethod
+    def _plant_menu_status(count: int) -> str:
+        if not count:
+            return "unavailable:no_valid_options"
+        if count < len(GALEVO_HYBRID_DHW_MENU):
+            return "partially_available"
+        return "available"
+
     async def _async_plant_menu(self, status: dict[str, str]) -> dict[str, SelectVariable]:
         """Read verified hybrid dropdowns together on a settings refresh."""
-        features = self._features
-        if (
-            self._system_type() != SYSTEM_TYPE_GALEVO
-            or not features
-            or features.get("hybridSys") is not True
-            or features.get("dhwHidden")
-        ):
+        if not self._has_hybrid_dhw_menu():
             status.pop("plant_menu", None)
             return {}
         rows = await self._async_serialized_optional_probe(
@@ -513,10 +525,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         for parameter, (key, states) in GALEVO_HYBRID_DHW_MENU.items():
             if (item := rows.get(parameter)) and (mode := plant_menu_select(item, states)):
                 modes[key] = mode
-        if not modes:
-            status["plant_menu"] = "unavailable:no_valid_options"
-        elif len(modes) < len(GALEVO_HYBRID_DHW_MENU):
-            status["plant_menu"] = "partially_available"
+        status["plant_menu"] = self._plant_menu_status(len(modes))
         return modes
 
     async def async_schedule_checks(self) -> dict[str, str]:
@@ -1789,12 +1798,12 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             target_index is None or all(holiday.index is not None for holiday in zone.holidays)
         )
 
-    async def _async_write_with_reconciliation(
+    async def _async_write_with_reconciliation[T](
         self,
         *,
         write: Callable[[], Awaitable[Any]],
-        reconcile: Callable[[], Awaitable[ElcoData]],
-        matches: Callable[[ElcoData], bool],
+        reconcile: Callable[[], Awaitable[T]],
+        matches: Callable[[T], bool],
         description: str,
         verify_success: bool = False,
     ) -> HomeAssistantError | None:
@@ -2147,6 +2156,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                         plant, dhw_mode=replace(plant.dhw_mode, value=mode)
                     ).galevo_dhw_temperature_change(comfort, reduced)
                     observed, failure = await self._async_galevo_write_and_read(
+                        read=self._async_fresh_data,
                         write=lambda: self.api.async_set_galevo_dhw_settings(
                             plant, comfort=None, reduced=None, mode=mode
                         ),
@@ -2197,27 +2207,27 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 ) from err
             raise
 
-    async def _async_galevo_write_and_read(
+    async def _async_galevo_write_and_read[T](
         self,
         *,
         write: Callable[[], Awaitable[Any]],
-        matches: Callable[[ElcoData], bool],
+        matches: Callable[[T], bool],
         description: str,
         delayed_confirmation: bool = False,
-        dhw_only: bool = False,
-    ) -> tuple[ElcoData, HomeAssistantError | None]:
+        read: Callable[[], Awaitable[T]],
+    ) -> tuple[T, HomeAssistantError | None]:
         """Verify a single write without publishing intermediate stale snapshots."""
-        observed: ElcoData | None = None
+        observed: T | None = None
 
         async def send() -> None:
             with _command_timer(description, "command"):
                 await write()
 
-        async def readback() -> ElcoData:
+        async def readback() -> T:
             with _command_timer(description, "confirmation read"):
-                return await self._async_fresh_data(dhw_only=dhw_only)
+                return await read()
 
-        async def reconcile() -> ElcoData:
+        async def reconcile() -> T:
             nonlocal observed
             try:
                 observed = await readback()
@@ -2294,6 +2304,27 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         delayed_confirmation: bool = False,
         dhw_only: bool = False,
     ) -> None:
+        """Choose the mobile snapshot for a whole-plant or hot-water command."""
+        await self._async_run_galevo_command(
+            description,
+            write,
+            matches,
+            read=lambda: self._async_fresh_data(dhw_only=dhw_only),
+            publish=self._publish_dhw_snapshot if dhw_only else self._publish_galevo_snapshot,
+            delayed_confirmation=delayed_confirmation,
+        )
+
+    async def _async_run_galevo_command[T](
+        self,
+        description: str,
+        write: Callable[[T], Awaitable[Any]],
+        matches: Callable[[T], bool],
+        *,
+        read: Callable[[], Awaitable[T]],
+        publish: Callable[[T], None],
+        validate_change: Callable[[T], None] | None = None,
+        delayed_confirmation: bool = False,
+    ) -> None:
         """Validate, send and verify a Galevo command under the gateway lock."""
         if self._system_type() != SYSTEM_TYPE_GALEVO:
             raise HomeAssistantError("This control requires a Galevo gateway")
@@ -2308,18 +2339,25 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                         asyncio.get_running_loop().time() - started,
                     )
                     with _command_timer(description, "preflight"):
-                        fresh = await self._async_fresh_data(dhw_only=dhw_only)
+                        fresh = await read()
+                        if validate_change is not None:
+                            try:
+                                validate_change(fresh)
+                            except ValueError:
+                                publish(fresh)
+                                raise
+                            if matches(fresh):
+                                publish(fresh)
+                                return
+                        self._check_command_allowed()
                     observed, failure = await self._async_galevo_write_and_read(
                         write=lambda: write(fresh),
                         matches=matches,
                         description=description,
                         delayed_confirmation=delayed_confirmation,
-                        dhw_only=dhw_only,
+                        read=read,
                     )
-                    if dhw_only:
-                        self._publish_dhw_snapshot(observed)
-                    else:
-                        self._publish_galevo_snapshot(observed)
+                    publish(observed)
                 if failure is not None:
                     raise failure
             except ValueError as err:
@@ -2330,6 +2368,49 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 raise HomeAssistantError("Remocon authentication failed") from err
             except ElcoApiError as err:
                 raise HomeAssistantError(str(err)) from err
+
+    async def async_set_galevo_plant_menu(self, parameter: str, value: int) -> None:
+        """Read and confirm just the selected R2 parameter without moving poll deadlines."""
+        if (
+            not GALEVO_WRITES_ENABLED
+            or parameter not in GALEVO_WRITABLE_MENU_IDS
+            or not self._has_hybrid_dhw_menu()
+        ):
+            raise HomeAssistantError("Unsupported plant menu write")
+        key, states = GALEVO_HYBRID_DHW_MENU[parameter]
+        missing = PlantMenuMode(None, read_only=True)
+
+        def publish(mode: PlantMenuMode) -> None:
+            discovery = self._slow_discovery
+            modes = dict(discovery.plant_menu)
+            if mode.value is None:
+                modes.pop(key, None)
+            else:
+                modes[key] = mode
+            status = dict(discovery.probe_status)
+            status["plant_menu"] = self._plant_menu_status(len(modes))
+            self._publish_deferred_discovery(
+                replace(discovery, plant_menu=modes, probe_status=status)
+            )
+
+        async def read() -> PlantMenuMode:
+            self._check_command_allowed()
+            try:
+                rows = await self.api.async_get_galevo_plant_menu((parameter,))
+            except ElcoApiError:
+                publish(missing)
+                raise
+            return plant_menu_select(rows.get(parameter, {}), states) or missing
+
+        await self._async_run_galevo_command(
+            "Plant menu change",
+            lambda current: self.api.async_set_galevo_plant_menu(parameter, current, value),
+            lambda mode: mode.value == value,
+            read=read,
+            publish=publish,
+            validate_change=lambda current: current.validate_change(value),
+            delayed_confirmation=True,
+        )
 
     async def async_set_plant_mode(self, mode: int) -> None:
         """Set and verify the hardware-tested mobile plant mode command."""

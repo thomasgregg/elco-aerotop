@@ -372,7 +372,7 @@ The R2 UI reaches several routes the app never calls (evidence: user-provided HA
   The [four portal readings](https://github.com/thomasgregg/elco-aerotop/issues/52#issuecomment-8047390411)
   confirm 6.9.3 codes 0 (Standard), 1 (Heat pump only) and 2 (Fast), including a return to 0.
   Match each requested ID exactly once and use its advertised numeric options. Ignore localized
-  labels. A reported `readOnly: false` does not confirm the save request for this parameter.
+  labels. Require an explicit `readOnly: false` and reject conflicting permission flags.
 - `GET /R2/PlantData/Index/{gw}` renders plant metadata: location (lat/long, region,
   province, country, postal code, address, city, geocoding names), nickname and a
   "Software-Version Geräte" section — candidates for future device-info enrichment.
@@ -449,14 +449,21 @@ The R2 web app instead writes menu
 items via `POST /R2/PlantMenu/Submit/{gw}?userActivity=SaveOtherSettings`
 with `[{id: "U6_9_0", value: 52, prevValue: 53}]` (browser capture).
 
-Tank charge mode (`U6_9_3`) has a verified read mapping. The capture above only
-covers `U6_9_0`. Keep 6.9.3 read-only until its own save is verified. During a
-planned change in the portal, inspect Fetch/XHR in the browser's Network tab.
-Record the method, anonymized path, query parameter names, body structure, old
-and new mode codes and their types, and whether other fields are submitted.
-Check the response and confirm that a fresh menu read after reloading shows
-the selected code. Share only a sanitized summary. Omit gateway IDs, full URLs,
-headers, cookies, tokens, unrelated values and raw HAR files.
+For **Tank charge mode** (6.9.3), the [portal save test](https://github.com/thomasgregg/elco-aerotop/issues/52#issuecomment-8049566851)
+confirmed the same route with a single entry. The new value is a string. Preserve
+the type of the previous code from the fresh menu read. Both forms were observed.
+
+```json
+[{"id":"U6_9_3","value":"2","prevValue":"0"}]
+```
+
+```json
+[{"id":"U6_9_3","value":"0","prevValue":2}]
+```
+
+Only `U6_9_3` is enabled for submission. The shared Galevo command path serializes
+access and confirms the mode through a targeted `PlantMenu/Refresh` read. A delayed
+or ambiguous response can trigger further reads. Never replay the submission.
 
 Holiday uses the same `ChangeValueDto<LocalDateTime>` shape: `setHoliday(start, end)`
 serializes start as `new` and end as `old` (ISO local date-times, no zone);

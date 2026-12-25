@@ -129,6 +129,14 @@
       "zone_reduced_temperature": { "name": "Zone {zone} – Température réduite" }
     },
     "select": {
+      "tank_charge_mode": {
+        "name": "Mode de charge du ballon",
+        "state": {
+          "standard": "Standard",
+          "heat_pump_only": "Pompe à chaleur seule",
+          "fast": "Rapide"
+        }
+      },
       "dhw_mode": { "name": "Mode eau chaude sanitaire" },
       "plant_mode": { "name": "Mode de l’installation" },
       "zone_holiday_operating_level": { "name": "Zone {zone} – Régime pendant les vacances" },

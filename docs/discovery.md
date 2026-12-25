@@ -52,14 +52,23 @@ separate raw diagnostic lines follow the settings schedule.
 
 On a Galevo hybrid with visible domestic hot water, **Tank charge mode** shows
 the selection under **Plant menu → Other settings → Tank charge mode** (6.9.3).
-Standard, Heat pump only and Fast describe how the system meets hot-water demand.
-Selecting Fast in the portal does not by itself start a charge on the reported system.
+The sensor stays available to existing dashboards and automations. If the gateway
+explicitly permits changes, a dropdown under **Configuration** offers the supported
+modes. Use `select.select_option` with `standard`, `heat_pump_only` or `fast` as offered.
 
-The integration makes one optional menu request during background discovery at startup
-and every 24 hours. Press **Refresh** to check it sooner. The first valid reading creates the sensor. A failed request
-or an unrecognized mode makes a previously confirmed sensor unavailable until recovery.
-Diagnostics reuse the cached codes in `data.discovery.plant_menu`. The `read_only` flag
-here describes the Home Assistant sensor. Changes still go through the app or portal.
+Changing the mode sets how the system meets hot-water demand. On the reported
+installation, **Fast** can use the boiler for subsequent charges and stays selected
+until changed. Selecting it alone does not start a charge. An automation using Fast
+temporarily should save the previous mode and restore it even if heating times out.
+
+Both entities use the same menu request at startup, every 24 hours and on **Refresh**.
+A command checks permissions and options again, submits only a changed setting and
+rereads it. If confirmation fails, check the portal before trying again. A missing
+or unrecognized reading makes both entities unavailable until recovery. If write
+permission is withdrawn, the sensor continues reporting valid readings.
+
+Diagnostics reuse `data.discovery.plant_menu`. Its `read_only` flag describes whether
+the reported setting is restricted.
 
 ### Schedule checks
 

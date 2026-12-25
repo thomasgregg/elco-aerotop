@@ -558,7 +558,20 @@ def _galevo_select(
     )
 
 
-def plant_menu_select(item: dict[str, Any], states: dict[int, str]) -> SelectVariable | None:
+@dataclass(frozen=True, slots=True)
+class PlantMenuMode(SelectVariable):
+    """Keep the original representation for R2's prevValue field."""
+
+    raw_value: str | int | None = None
+
+    def validate_change(self, value: int) -> None:
+        if self.read_only or self.value is None or self.raw_value is None:
+            raise ValueError("Plant menu setting is unavailable or read-only")
+        if type(value) is not int or not any(option.value == value for option in self.options):
+            raise ValueError("Unsupported plant menu option")
+
+
+def plant_menu_select(item: dict[str, Any], states: dict[int, str]) -> PlantMenuMode | None:
     """Decode a PlantMenu dropdown without trusting localized labels or option order."""
     if not galevo_item_available(item) or item.get("enabled") is False:
         return None
@@ -575,7 +588,24 @@ def plant_menu_select(item: dict[str, Any], states: dict[int, str]) -> SelectVar
     value = parse_number(item.get("value"))
     if value is None or not value.is_integer() or int(value) not in options:
         return None
-    return SelectVariable(value=int(value), options=tuple(options.values()), read_only=True)
+    raw = item["value"]
+    # Preserve readable values but require explicit permission and a known wire format.
+    writable = (
+        item.get("readOnly") is False
+        and all(item.get(flag, False) is False for flag in ("ro", "isReadOnly", "invalid", "error"))
+        and all(
+            item.get(flag, True) is True
+            for flag in ("enabled", "writable", "editable", "available", "isAvailable")
+        )
+        and type(raw) in (str, int)
+        and str(raw) == str(int(value))
+    )
+    return PlantMenuMode(
+        value=int(value),
+        options=tuple(options.values()),
+        read_only=not writable,
+        raw_value=raw if writable else None,
+    )
 
 
 def _galevo_error(item: dict[str, Any] | None) -> bool | None:

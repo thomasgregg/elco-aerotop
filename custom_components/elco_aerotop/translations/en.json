@@ -129,6 +129,14 @@
       "zone_reduced_temperature": { "name": "Zone {zone} reduced temperature" }
     },
     "select": {
+      "tank_charge_mode": {
+        "name": "Tank charge mode",
+        "state": {
+          "standard": "Standard",
+          "heat_pump_only": "Heat pump only",
+          "fast": "Fast"
+        }
+      },
       "dhw_mode": { "name": "Domestic hot water mode" },
       "plant_mode": { "name": "Plant mode" },
       "zone_holiday_operating_level": { "name": "Zone {zone} holiday operating level" },

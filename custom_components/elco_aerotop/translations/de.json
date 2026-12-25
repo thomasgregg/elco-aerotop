@@ -129,6 +129,14 @@
       "zone_reduced_temperature": { "name": "Zone {zone} – Reduzierte Temperatur" }
     },
     "select": {
+      "tank_charge_mode": {
+        "name": "Speicherlademodus",
+        "state": {
+          "standard": "Standard",
+          "heat_pump_only": "Nur Wärmepumpe",
+          "fast": "Schnell"
+        }
+      },
       "dhw_mode": { "name": "Warmwasser-Betriebsart" },
       "plant_mode": { "name": "Anlagenbetriebsart" },
       "zone_holiday_operating_level": { "name": "Zone {zone} – Betriebsniveau im Ferienbetrieb" },

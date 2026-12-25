@@ -74,7 +74,7 @@ In **Edit card → Diagram appearance → Heat pump symbol**, choose **Fan** (de
 | **Room heating and cooling** | A thermostat per supported zone. Cooling controls follow the controller's cooling-active flag. | A thermostat per supported zone. The selected plant mode determines whether the thermostat controls heating or cooling. |
 | **Zone temperature targets** | Adjust comfort and reduced temperatures in the active season. | Adjust comfort and reduced temperatures in the active season. |
 | **Domestic hot water** | Native water heater with Off, On, and Eco where offered, plus comfort and reduced targets. | Native water heater with Disabled, Time Based, and Always active. Adjust scheduled comfort and economy, or the always-active target. |
-| **Tank charge mode** | — | [Hybrid systems](docs/discovery.md#hybrid-tank-charge-mode) can show Standard, Heat pump only or Fast. This read-only sensor updates daily and on **Refresh**. |
+| **Tank charge mode** | — | On [hybrid systems](docs/discovery.md#hybrid-tank-charge-mode), view the mode and choose Standard, Heat pump only or Fast when permitted. |
 | **Whole-system mode** | — | Select from the plant's offered modes, such as Summer, Winter, Heating Only, Cooling, Cooling Only, and Off. |
 | **Holidays** | View holidays in a read-only zone calendar. Start, extend, or cancel the current holiday. Zone 1 offers Reduced or Frost protection. | Enter plant-wide start and end dates. Use the Holiday switch to submit or cancel the period. |
 | **Heating configuration** | Frost-protection temperature, heating-curve slope, and summer/winter limit. | Heating and cooling flow temperatures and offsets, plus automatic thermoregulation. |
@@ -369,6 +369,7 @@ Write commands preserve the controller values required by their endpoint.
 | Thermostat target | BSB edits the Comfort or Reduced setpoint for the selected mode and season. Galevo edits the active season's comfort setpoint. | The companion setpoint and current zone data |
 | Zone HVAC mode or preset | Zone operating mode | BSB Zone 1 writes only controller line 700. Other BSB zones use their own dashboard data. Galevo sends the previous mode. Mode changes require a fresh readback. |
 | Hot-water target or mode | Comfort, reduced/economy, or operating mode | BSB uses the full comfort/reduced/mode group. Galevo preserves the scheduled pair and sends the previous value for individual mode or always-active target changes. |
+| Tank charge mode | Galevo hybrid menu 6.9.3 | Fresh previous mode. A separate read confirms the selection. |
 | BSB Holiday until or cancel | Current zone holiday. Setting it also selects Automatic mode. | Fresh plant and zone data |
 | Galevo Holiday switch | Plant-wide holiday period or cancellation | Local start and end dates for activation, and the local current time for cancellation |
 | BSB holiday level and tuning | One allowlisted BSB address | Fresh previous value and confirmed readback |

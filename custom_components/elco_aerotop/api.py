@@ -56,6 +56,7 @@ from .const import (
     GALEVO_PLANT_MODE_WRITE_ENABLED,
     GALEVO_SYSTEM_STATE_PATH,
     GALEVO_TIME_PROG_PATH,
+    GALEVO_WRITABLE_MENU_IDS,
     GALEVO_WRITES_ENABLED,
     GALEVO_ZONE_DATA_ITEM_IDS,
     GALEVO_ZONE_MODE_PATH,
@@ -88,6 +89,7 @@ from .models import (
     BsbHoliday,
     ElcoData,
     NumericVariable,
+    PlantMenuMode,
     PlantState,
     ZoneState,
     bsb_point_available,
@@ -710,6 +712,26 @@ class ElcoApiClient:
                 raise ElcoResponseError("Ambiguous plant menu response")
             result[key] = row
         return result
+
+    async def async_set_galevo_plant_menu(
+        self, parameter: str, current: PlantMenuMode, value: int
+    ) -> None:
+        """Submit one reviewed R2 dropdown once. The coordinator verifies the result."""
+        self._require_galevo_writes()
+        if (
+            self.system_type != SYSTEM_TYPE_GALEVO
+            or not self.gateway_id
+            or parameter not in GALEVO_WRITABLE_MENU_IDS
+            or value not in GALEVO_HYBRID_DHW_MENU[parameter][1]
+        ):
+            raise ValueError("Unsupported plant menu write")
+        current.validate_change(value)
+        await self._request_payload(
+            "POST",
+            f"/R2/PlantMenu/Submit/{self.gateway_id}?userActivity=SaveOtherSettings",
+            body=[{"id": parameter, "value": str(value), "prevValue": current.raw_value}],
+            retry_auth=False,
+        )
 
     async def async_get_galevo_home_items(
         self,

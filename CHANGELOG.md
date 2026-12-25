@@ -2,6 +2,11 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.18b5
+
+- Add a [Tank charge mode dropdown](docs/discovery.md#hybrid-tank-charge-mode) on Galevo hybrids that permit changes to 6.9.3. The existing sensor keeps its ID and shares the same polling schedule.
+- Check the current mode, permissions and options before changing it. Verify the result with a fresh menu read. Thanks to the reporter in [#52](https://github.com/thomasgregg/elco-aerotop/issues/52) for checking both save directions in the portal.
+
 ## 0.5.18b4
 
 - Use elapsed time per gateway for [hourly and daily reads](docs/discovery.md#refresh-timing). Confirmed BSB temperature groups and fallback pressure now follow the configured polling interval.
