@@ -75,6 +75,14 @@ With current, consistent readings, normal heating operation and **Show expected 
 
 When the card uses the charging estimate, all route arrows require a recognized heating mode. On an EM20, the pump may still run during `timeguard` or `standby`. The running signal alone cannot identify the destination. The card keeps the pump and coil indications visible and leaves the connecting pipes gray in these modes or when the operating mode is missing. A controller with a direct Q3 output can still show a route without a separate mode sensor.
 
+### Tank charge mode
+
+On supported Galevo hybrids, **Hot water** shows **Standard**, **Heat pump only** or **Fast** when the card has neither a Q3 source nor a charging estimate. A manually selected status source also takes precedence. If a selected source becomes unavailable, the card keeps its unknown status.
+
+The mode describes how the system will meet a hot-water demand. **Fast** stays selected until changed. It does not mean the tank is charging or the boiler is running. The mode never changes the flow arrows.
+
+Tap the mode to open Home Assistant’s **Tank charge mode** selector. If the gateway only reports the setting or the selector is unavailable, the mode appears as plain text. Tap the **Hot water** heading to open the water heater. If the device has no tank status or mode source, the line stays blank.
+
 ### Hot-water priority
 
 Leave **Prefer hot water during estimated charging** off unless your installer or hydraulic diagram confirms that the valve diverts heat to the tank during charging. With it on, the connecting arrows point to the tank when the pump is running, the circuit is active and the charging estimate is on. The circuit still reads **Active** and the tank still says **Charging (estimated)**. The setting affects only the diagram.

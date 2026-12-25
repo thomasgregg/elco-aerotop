@@ -2,6 +2,11 @@
 
 All notable changes to ELCO Heat Pumps for Home Assistant are documented here.
 
+## 0.5.19b1
+
+- See **Standard**, **Heat pump only** or **Fast** under **Hot water** on supported Galevo hybrids without a Q3 or estimated charging source. Tap the mode to open the native selector when changes are available. The heading still opens the water heater.
+- Keep the subtitle blank on devices without a tank status or mode source. The mode has no effect on flow arrows, charging estimates or polling.
+
 ## 0.5.18
 
 - **ELCO Heat Pumps** supports AEROTOP, AQUATOP and hybrid systems through compatible BSB and Galevo gateways. Find the integration in the Marketplace and add the **ELCO Heat Pump** dashboard card.

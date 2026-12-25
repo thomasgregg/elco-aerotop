@@ -180,7 +180,9 @@ test("hot-water estimate matches automatically, respects disabled entities and n
   hass.states[heat.entity_id]=state("off");
   hass.states[estimate.entity_id]=state("on",{friendly_name:"Tank signal"});
   async function render(rows,entities={}) {
-    hass.entities=Object.fromEntries([...rows,mode].map(entry=>[entry.entity_id,entry]));
+    const tankMode={...row("setting","tank_charge_mode"),entity_id:"sensor.setting"};
+    hass.states[tankMode.entity_id]=state("fast");
+    hass.entities=Object.fromEntries([...rows,mode,tankMode].map(entry=>[entry.entity_id,entry]));
     for (const view of [card,editor]) {
       view.setConfig({device_id:"example",entities});
       view.hass=hass;
@@ -194,7 +196,7 @@ test("hot-water estimate matches automatically, respects disabled entities and n
   };
   for(const disabled_by of ["integration","user","device","config_entry"]){
     await render([run,heat,{...estimate,disabled_by}]);
-    expectTank("Output unknown (Q3)","none");
+    expectTank("Fast","none");
     assert.equal(card._sources.q3,undefined);
   }
   await render([run,heat,estimate]);
@@ -235,6 +237,72 @@ test("hot-water estimate matches automatically, respects disabled entities and n
   expectTank("Output off (Q3)","none");
   await render([run,heat,estimate],{q3:"binary_sensor.custom"});
   expectTank("Output unknown (Q3)","none");
+});
+test("hybrid tank modes follow the device and permissions without indicating charging",async()=>{
+  const card=makeCard(),attrs=new Map();
+  const field=card.fields.tank={...mockVisibilityElement({}),
+    setAttribute(k,v){attrs.set(k,v)},
+    hasAttribute(k){return k==="data-entity"?Boolean(this.dataset.entity):attrs.has(k)},
+    removeAttribute(k){attrs.delete(k);if(k==="tabindex")delete this.tabIndex},
+  };
+  const row=(entity_id,key="tank_charge_mode")=>({entity_id,unique_id:"EXAMPLE_"+key,platform:"elco_aerotop",device_id:"example"});
+  const sensor=row("sensor.renamed"),select=row("select.renamed");
+  const run=row("binary_sensor.running","heat_pump_running"),heat=row("binary_sensor.circuit","zone_1_heating_active");
+  let requests=0;
+  const hass={states:{},entities:{},connection:{connected:true},callWS:async()=>{requests++;return hass.entities}};
+  hass.states[run.entity_id]=state("on");
+  hass.states[heat.entity_id]=state("off");
+  const options=["standard","heat_pump_only","fast"];
+  const setMode=(reading,control)=>{
+    hass.states[sensor.entity_id]=reading;
+    hass.states[select.entity_id]=control;
+    card.hass=hass;
+  };
+  const render=async(...rows)=>{
+    hass.entities=Object.fromEntries([run,heat,...rows].map(entry=>[entry.entity_id,entry]));
+    card.hass=hass;
+    await card._record.promise;
+  };
+  const check=(text,writable=false)=>{
+    assert.equal(field.textContent,text);
+    assert.equal(field.dataset.entity,writable?select.entity_id:undefined);
+    assert.equal(field.tabIndex,writable?0:undefined);
+    assert.equal(attrs.get("role"),writable?"button":undefined);
+    assert.equal(attrs.has("aria-label"),writable);
+    assert.equal(field.classList.contains("active"),false);
+    assert.equal(card.board.dataset.route,"none");
+    assert.equal(card.board.dataset.q3,"false");
+  };
+  card.setConfig({device_id:"example"});
+  await render(sensor,select);
+  for(const language of ["en","de-AT","fr-CH","es"]){
+    hass.language=language;
+    const lang=language==="es"?"en":language.slice(0,2);
+    const translations=JSON.parse(fs.readFileSync(path.join(__dirname,"../custom_components/elco_aerotop/translations/"+lang+".json"),"utf8"));
+    for (const mode of options){
+      setMode(state(mode),state(mode,{options}));
+      check(translations.entity.sensor.tank_charge_mode.state[mode],true);
+    }
+  }
+  assert.equal(requests,1);
+  hass.language="en";
+  for(const unusable of [undefined,state("unavailable"),state("fast",{restored:true,options}),state("fast"),state("fast",{options:["standard"]}),state("standard",{options})]){
+    setMode(state("fast"),unusable);check("Fast");
+  }
+  for(const value of [state("unknown"),state("unavailable"),state("fast",{restored:true}),state("unsupported")]){
+    setMode(value,state("unavailable"));check("Unknown");
+  }
+  setMode(state("fast"),state("fast",{options}));check("Fast",true);
+  hass.connection.connected=false;card.hass=hass;check("Offline");
+  hass.connection.connected=true;
+  card.setConfig({device_id:"example",entities:{freshness:"sensor.timestamp"}});check("Stale");
+  card.setConfig({device_id:"example"});check("Fast",true);
+  await render(sensor);check("Fast");
+  await render({...sensor,disabled_by:"user"},select);check("Fast",true);
+  await render({...sensor,device_id:"other"},{...select,platform:"other"});
+  check("\u00a0");assert.equal(field.classList.contains("sourceless"),true);
+  await render(sensor,select);check("Fast",true);
+  assert.equal(field.classList.contains("sourceless"),false);
 });
 test("readings without a matching entity turn invisible while mapped ones stay visible",async()=>{
   const card=makeCard();

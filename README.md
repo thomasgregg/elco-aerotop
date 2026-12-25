@@ -51,6 +51,8 @@ See the heat pump, heating circuit and hot-water tank together. Tap **Heating ci
 
 On **Galevo EM20**, the card automatically shows **Charging (estimated)** when the temperature readings indicate hot-water charging. If a valve diverts heat to the tank, an optional [priority setting](docs/flow-card.md#hot-water-priority) adjusts the displayed flow direction.
 
+On supported **Galevo hybrids** without a charging signal, the card shows the [tank charge mode](docs/flow-card.md#tank-charge-mode) under **Hot water**. Tap the mode to change it when the gateway allows changes.
+
 [Card setup and controls](docs/flow-card.md) · [Colors, symbols and operating states](docs/flow-card.md#colors-and-operating-states)
 
 ## Installation

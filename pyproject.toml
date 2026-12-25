@@ -1,6 +1,6 @@
 [project]
 name = "elco-aerotop"
-version = "0.5.18"
+version = "0.5.19b1"
 description = "Monitor and control ELCO AEROTOP, AQUATOP and hybrid heat pumps via Remocon NET"
 requires-python = ">=3.12"
 dependencies = [

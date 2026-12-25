@@ -272,6 +272,9 @@ const CARD_MESSAGES = {
     qOn: "Output on (Q3)",
     qOff: "Output off (Q3)",
     qUnknown: "Output unknown (Q3)",
+    tankStandard: "Standard",
+    tankPumpOnly: "Heat pump only",
+    tankFast: "Fast",
     estimatedSource: "Estimated hot-water charging",
     chargingOn: "Charging (estimated)",
     chargingOff: "Idle (estimated)",
@@ -391,6 +394,9 @@ const CARD_MESSAGES = {
     qOn: "Ausgang ein (Q3)",
     qOff: "Ausgang aus (Q3)",
     qUnknown: "Ausgang unbekannt (Q3)",
+    tankStandard: "Standard",
+    tankPumpOnly: "Nur Wärmepumpe",
+    tankFast: "Schnell",
     estimatedSource: "Geschätzte Warmwasserladung",
     chargingOn: "Lädt (geschätzt)",
     chargingOff: "Inaktiv (geschätzt)",
@@ -510,6 +516,9 @@ const CARD_MESSAGES = {
     qOn: "Sortie active (Q3)",
     qOff: "Sortie inactive (Q3)",
     qUnknown: "Sortie inconnue (Q3)",
+    tankStandard: "Standard",
+    tankPumpOnly: "Pompe à chaleur seule",
+    tankFast: "Rapide",
     estimatedSource: "Charge estimée du ballon",
     chargingOn: "En charge (estimation)",
     chargingOff: "Au repos (estimation)",
@@ -688,6 +697,13 @@ function resolveSources(rows, config, zone) {
     const row=indexed.get(key);
     if(row) result[role]={id:row.entity_id};
   }
+  // A mode is a setting, never evidence of charging. Keep it out of the route sources.
+  if (!result.q3) {
+    const sensor = indexed.get("sensor:tank_charge_mode");
+    const select = indexed.get("select:tank_charge_mode");
+    if (sensor) result.tankMode = {id:sensor.entity_id};
+    if (select) result.tankControl = {id:select.entity_id};
+  }
   if (result.q3 && result.q3.id === indexed.get(ESTIMATED_CHARGING)?.entity_id) {
     result.q3.estimated = true;
     // A priority valve is a property of one installation. Never mix devices or bypass Q3.
@@ -724,6 +740,27 @@ function sample(hass, binding) {
   const value = binding.attr ? entity.attributes[binding.attr] : entity.state;
   if (value == null || unavailable.has(String(value))) return null;
   return {value,entity};
+}
+const TANK_MODES = new Map([
+  ["standard", "tankStandard"], ["heat_pump_only", "tankPumpOnly"], ["fast", "tankFast"],
+]);
+function tankSubtitle(hass, sources, signals, estimated, t) {
+  if (sources.q3) {
+    const suffix = signals.q3 === true ? "On" : signals.q3 === false ? "Off" : "Unknown";
+    return {text:t(signals.stop || (estimated ? "charging" : "q") + suffix), id:sources.q3.id};
+  }
+  if (signals.stop) return {text:t(signals.stop)};
+  // Reserve the subtitle line even on devices without a tank status source.
+  if (!sources.tankMode && !sources.tankControl) return {text:"\u00a0", hidden:true};
+  const control = sample(hass, sources.tankControl);
+  const mode = sample(hass, sources.tankMode)?.value ?? control?.value;
+  const label = TANK_MODES.get(mode);
+  if (!label) return {text:t("unknown")};
+  // The sensor remains useful when permission is withdrawn. Do not send a user
+  // to a stale dropdown while the two entities are updating independently.
+  const options = control?.entity.attributes?.options;
+  const writable = control?.value === mode && Array.isArray(options) && options.includes(mode);
+  return {text:t(label), id:writable ? sources.tankControl.id : undefined};
 }
 function maintenanceStatus(hass, sources, stop) {
   const readings = {};
@@ -1089,11 +1126,12 @@ class ElcoHeatPumpCard extends DeviceView {
     const f=numeric("supply"),r=numeric("returnTemp");
     const {stop,special,running,heat,request,q3,route,directOn,raw,conflict}=signals;
     const maintenance=maintenanceStatus(hass,src,stop);
+    const tank=tankSubtitle(hass,src,signals,estimated,t);
     const pump=stop?t(stop):special?t(special):conflict?t("unknown"):directOn?t("on"):
       running!==null?t(running?"running":"idle"):raw || t("unknown");
     const values={
       pump,heat:stop?t(stop):heat===true?t("active"):request===true?t("demand"):heat===false&&request===false?t("ready"):t("unknown"),
-      tank:stop?t(stop):t((estimated?"charging":"q") + (q3===true?"On":q3===false?"Off":"Unknown")),
+      tank:tank.text,
       supply:temp("supply"),returnTemp:temp("returnTemp"),water:temp("water"),circuit:temp("circuit"),outside:temp("outside"),
       delta:f==null||r==null?t("na"):fmt.format((f-r)*(unit==="°F"?1.8:1))+(unit==="°F"?" °F":" K"),
       maintenanceSummary:t(maintenance.summary),
@@ -1175,9 +1213,10 @@ class ElcoHeatPumpCard extends DeviceView {
       this.refreshButton.setAttribute("aria-label",this.refreshButton.title);
       this.refreshButton.setAttribute("aria-busy",String(Boolean(this._refreshing)));
     }
-    const aliases={pump:src.controller?"controller":"run",heat:heat===null?"request":"heat",tank:"q3"};
+    const aliases={pump:src.controller?"controller":"run",heat:heat===null?"request":"heat"};
     for(const [key,el] of Object.entries(this.fields)){
-      const id=src[aliases[key]??key]?.id;
+      const id=key==="tank"?tank.id:src[aliases[key]??key]?.id;
+      if(key==="tank")el.classList.toggle("sourceless",Boolean(tank.hidden));
       if(el.textContent!==values[key])el.textContent=values[key];
       if(id){
         el.dataset.entity=id;el.tabIndex=0;el.setAttribute("role","button");
