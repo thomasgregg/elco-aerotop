@@ -226,12 +226,60 @@ async def test_hybrid_sensor_follows_portal_and_diagnostics_use_cache(hass, gale
         assert state.attributes["options"] == ["standard", "heat_pump_only", "fast"]
         report = await async_get_config_entry_diagnostics(hass, entry)
         assert report["data"]["discovery"]["plant_menu"] == {
-            "tank_charge_mode": {"value": value, "read_only": value == 1, "options": [2, 0, 1]}
+            "tank_charge_mode": {
+                "value": value,
+                "read_only": value == 1,
+                "options": [2, 0, 1],
+                "value_type": "integer",
+                "permission_flags": {"readOnly": value == 1},
+                "write_blockers": ["readOnly_must_be_false"] if value == 1 else [],
+            }
         }
         assert "PRIVATE" not in json.dumps(report)
         assert "U6_9_3" not in coordinator.data.discovery.system_items
     assert api.async_get_galevo_plant_menu.await_count == 4
     api.async_get_galevo_home_items.assert_not_awaited()
+
+
+async def test_hybrid_diagnostics_explain_hidden_select_without_raw_data(hass, galevo_fixture):
+    api, entry, _ = galevo_fixture
+    _hybrid_menu(api, "0.0")
+    item = api.async_get_galevo_plant_menu.return_value["U6_9_3"]
+    item.update(enabled=None, editable=False, error={"message": "PRIVATE"}, writable="PRIVATE")
+    coordinator = await setup(hass, entry)
+    assert not row(hass, "tank_charge_mode", "select")
+    assert hass.states.get(row(hass, "tank_charge_mode").entity_id).state == "standard"
+    # Diagnostics describe the last snapshot even if a later request will return new data.
+    _hybrid_menu(api, "0")
+    report = await async_get_config_entry_diagnostics(hass, entry)
+    mode = report["data"]["discovery"]["plant_menu"]["tank_charge_mode"]
+    assert mode["value_type"] == "string"
+    assert mode["permission_flags"] == {
+        "readOnly": False,
+        "error": "object",
+        "enabled": None,
+        "editable": False,
+        "writable": "string",
+    }
+    assert set(mode["write_blockers"]) == {
+        "error_must_be_false",
+        "enabled_must_be_true",
+        "editable_must_be_true",
+        "writable_must_be_true",
+        "noncanonical_value",
+    }
+    assert "PRIVATE" not in json.dumps(report)
+    assert "0.0" not in json.dumps(mode)
+    api.async_get_galevo_plant_menu.assert_awaited_once_with(("U6_9_3",))
+    await coordinator.async_manual_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert row(hass, "tank_charge_mode", "select")
+    report = await async_get_config_entry_diagnostics(hass, entry)
+    mode = report["data"]["discovery"]["plant_menu"]["tank_charge_mode"]
+    assert not mode["read_only"] and mode["write_blockers"] == []
+    assert mode["permission_flags"] == {"readOnly": False}
+    assert api.async_get_galevo_plant_menu.await_count == 2
+    api.async_set_galevo_plant_menu.assert_not_awaited()
 
 
 async def test_hybrid_select_uses_fresh_value_and_only_reads_one_setting(hass, galevo_fixture):
@@ -304,6 +352,9 @@ async def test_hybrid_permissions_and_options_change_before_submit(hass, galevo_
     item = api.async_get_galevo_plant_menu.return_value["U6_9_3"]
     del item["readOnly"]
     coordinator = await setup(hass, entry)
+    report = await async_get_config_entry_diagnostics(hass, entry)
+    mode = report["data"]["discovery"]["plant_menu"]["tank_charge_mode"]
+    assert mode["permission_flags"] == {} and mode["write_blockers"] == ["readOnly_missing"]
     assert not row(hass, "tank_charge_mode", "select")
     item["readOnly"] = False
     await coordinator.async_manual_refresh()

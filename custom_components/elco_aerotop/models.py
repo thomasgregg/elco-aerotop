@@ -558,11 +558,36 @@ def _galevo_select(
     )
 
 
+# Only readOnly is mandatory. Optional flags must agree when present.
+_MENU_WRITE_FLAGS = {
+    "readOnly": False,
+    "ro": False,
+    "isReadOnly": False,
+    "invalid": False,
+    "error": False,
+    "enabled": True,
+    "writable": True,
+    "editable": True,
+    "available": True,
+    "isAvailable": True,
+}
+
+
+def _menu_value_type(value: Any) -> str:
+    """Describe a JSON value without retaining its contents or vendor-specific names."""
+    return {str: "string", int: "integer", float: "float", list: "array", dict: "object"}.get(
+        type(value), "other"
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class PlantMenuMode(SelectVariable):
     """Keep the original representation for R2's prevValue field."""
 
     raw_value: str | int | None = None
+    value_type: str = "missing"
+    permission_flags: tuple[tuple[str, bool | str | None], ...] = ()
+    write_blockers: tuple[str, ...] = ()
 
     def validate_change(self, value: int) -> None:
         if self.read_only or self.value is None or self.raw_value is None:
@@ -589,22 +614,31 @@ def plant_menu_select(item: dict[str, Any], states: dict[int, str]) -> PlantMenu
     if value is None or not value.is_integer() or int(value) not in options:
         return None
     raw = item["value"]
-    # Preserve readable values but require explicit permission and a known wire format.
-    writable = (
-        item.get("readOnly") is False
-        and all(item.get(flag, False) is False for flag in ("ro", "isReadOnly", "invalid", "error"))
-        and all(
-            item.get(flag, True) is True
-            for flag in ("enabled", "writable", "editable", "available", "isAvailable")
-        )
-        and type(raw) in (str, int)
-        and str(raw) == str(int(value))
-    )
+    # Derive diagnostics and the write decision from the same checks. Never cache the row.
+    flags: list[tuple[str, bool | str | None]] = []
+    blockers: list[str] = []
+    for name, expected in _MENU_WRITE_FLAGS.items():
+        if name not in item:
+            if name == "readOnly":
+                blockers.append("readOnly_missing")
+            continue
+        flag = item[name]
+        safe_flag = flag if flag is None or isinstance(flag, bool) else _menu_value_type(flag)
+        flags.append((name, safe_flag))
+        if flag is not expected:
+            blockers.append(f"{name}_must_be_{str(expected).lower()}")
+    if type(raw) not in (str, int):
+        blockers.append("unsupported_value_type")
+    elif str(raw) != str(int(value)):
+        blockers.append("noncanonical_value")
     return PlantMenuMode(
         value=int(value),
         options=tuple(options.values()),
-        read_only=not writable,
-        raw_value=raw if writable else None,
+        read_only=bool(blockers),
+        raw_value=None if blockers else raw,
+        value_type=_menu_value_type(raw),
+        permission_flags=tuple(flags),
+        write_blockers=tuple(blockers),
     )
 
 

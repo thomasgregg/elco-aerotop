@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import asdict, fields
+from typing import Any
 
 from homeassistant.components.automation import automations_with_entity
 from homeassistant.components.script import scripts_with_entity
@@ -23,7 +24,15 @@ from .const import (
     MENU_ITEM_HP_STATUS_IDS,
 )
 from .diagnostic_utils import sanitize_diagnostics
-from .models import ElcoData, NumericVariable, PlantState, SelectVariable, ZoneState, parse_number
+from .models import (
+    ElcoData,
+    NumericVariable,
+    PlantMenuMode,
+    PlantState,
+    SelectVariable,
+    ZoneState,
+    parse_number,
+)
 
 _FEATURES = {
     "hpSys",
@@ -94,11 +103,18 @@ def _readings(records: dict, keys: set[str]) -> dict:
 
 
 def _select(value: SelectVariable) -> dict:
-    return {
+    result: dict[str, Any] = {
         "value": value.value,
         "read_only": value.read_only,
         "options": [option.value for option in value.options],
     }
+    if isinstance(value, PlantMenuMode):
+        result.update(
+            value_type=value.value_type,
+            permission_flags=dict(value.permission_flags),
+            write_blockers=list(value.write_blockers),
+        )
+    return result
 
 
 def _state(state: PlantState | ZoneState) -> dict:

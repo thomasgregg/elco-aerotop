@@ -2,6 +2,10 @@
 
 All notable changes to ELCO Aerotop for Home Assistant are documented here.
 
+## 0.5.18b6
+
+- Explain why a [Tank charge mode](docs/discovery.md#hybrid-tank-charge-mode) sensor can appear without a dropdown. Diagnostics include the value type, sanitized permission flags and all failed write checks from the cached PlantMenu reading. Write permissions and polling are unchanged.
+
 ## 0.5.18b5
 
 - Add a [Tank charge mode dropdown](docs/discovery.md#hybrid-tank-charge-mode) on Galevo hybrids that permit changes to 6.9.3. The existing sensor keeps its ID and shares the same polling schedule.

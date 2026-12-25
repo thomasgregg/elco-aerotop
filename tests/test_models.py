@@ -4,6 +4,8 @@ import json
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+import pytest
+
 from custom_components.elco_aerotop.capabilities import supports_cooling, supports_room_sensor
 from custom_components.elco_aerotop.const import (
     BSB_DISCOVERY_GROUPS,
@@ -348,6 +350,66 @@ def test_room_probe_fault_masks_retained_galevo_zone_temperature():
     assert ZoneState.from_galevo(1, raw, items).room_temperature is None
     point["error"] = False
     assert ZoneState.from_galevo(1, raw, items).room_temperature == 21
+
+
+@pytest.mark.parametrize(
+    ("raw", "kind", "blockers"),
+    [
+        (0, "integer", ()),
+        ("0", "string", ()),
+        (0.0, "float", ("unsupported_value_type",)),
+        ("0.0", "string", ("noncanonical_value",)),
+        (" 0 ", "string", ("noncanonical_value",)),
+        ("00", "string", ("noncanonical_value",)),
+    ],
+)
+def test_menu_diagnostics_distinguish_equivalent_readings(raw, kind, blockers):
+    mode = plant_menu_select({"value": raw, "readOnly": False, "options": [0]}, {0: "first"})
+    assert mode and mode.value == 0 and mode.value_type == kind
+    assert mode.write_blockers == blockers
+    assert mode.read_only == bool(blockers)
+    if blockers:
+        assert mode.raw_value is None
+        with pytest.raises(ValueError, match="read-only"):
+            mode.validate_change(0)
+    else:
+        assert mode.raw_value == raw and type(mode.raw_value) is type(raw)
+        mode.validate_change(0)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("readOnly", False),
+        ("ro", False),
+        ("isReadOnly", False),
+        ("invalid", False),
+        ("error", False),
+        ("enabled", True),
+        ("writable", True),
+        ("editable", True),
+        ("available", True),
+        ("isAvailable", True),
+    ],
+)
+def test_menu_permission_checks_preserve_boolean_semantics(name, expected):
+    item = {"value": 0, "options": [0], "readOnly": False}
+    for flag, safe in (
+        (expected, expected),
+        (None, None),
+        (int(expected), "integer"),
+        ("PRIVATE", "string"),
+        (["PRIVATE"], "array"),
+        ({"detail": "PRIVATE"}, "object"),
+    ):
+        mode = plant_menu_select({**item, name: flag}, {0: "first"})
+        assert mode is not None
+        assert dict(mode.permission_flags)[name] == safe
+        assert "PRIVATE" not in repr(mode)
+        assert mode.read_only is (flag is not expected)
+        assert mode.write_blockers == (
+            () if flag is expected else (f"{name}_must_be_{str(expected).lower()}",)
+        )
 
 
 def test_plant_menu_requires_known_distinct_codes_and_ignores_labels():

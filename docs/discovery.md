@@ -67,8 +67,19 @@ rereads it. If confirmation fails, check the portal before trying again. A missi
 or unrecognized reading makes both entities unavailable until recovery. If write
 permission is withdrawn, the sensor continues reporting valid readings.
 
-Diagnostics reuse `data.discovery.plant_menu`. Its `read_only` flag describes whether
-the reported setting is restricted.
+If the sensor appears without the dropdown, press **Refresh** and wait for it to
+finish. Download diagnostics and look under `data.discovery.plant_menu.tank_charge_mode`.
+The integration reuses the cached menu reading. Share only this section when reporting
+a problem.
+
+- `read_only` reflects the integration's decision. `write_blockers` lists each
+  failed check. An empty list means the reading passed the permission and format checks.
+- `permission_flags` includes the known flags present in the response. A missing
+  `readOnly` is different from an explicit `null`. Unexpected flag values are
+  represented by their type to keep the contents private.
+- `value_type` distinguishes integer, float and string inputs even when the displayed
+  mode is identical. For example, `"0.0"` can be read as Standard but fails the
+  `noncanonical_value` check for sending a change.
 
 ### Schedule checks
 
