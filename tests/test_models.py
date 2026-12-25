@@ -4,6 +4,8 @@ import json
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+import pytest
+
 from custom_components.elco_aerotop.capabilities import supports_cooling, supports_room_sensor
 from custom_components.elco_aerotop.const import (
     BSB_DISCOVERY_GROUPS,
@@ -22,6 +24,7 @@ from custom_components.elco_aerotop.models import (
     bsb_point_datetime,
     bsb_point_field_value,
     bsb_point_value,
+    plant_menu_select,
 )
 
 
@@ -347,3 +350,81 @@ def test_room_probe_fault_masks_retained_galevo_zone_temperature():
     assert ZoneState.from_galevo(1, raw, items).room_temperature is None
     point["error"] = False
     assert ZoneState.from_galevo(1, raw, items).room_temperature == 21
+
+
+@pytest.mark.parametrize(
+    ("raw", "blockers"),
+    [
+        (0, ()),
+        ("0", ()),
+        (0.0, ()),
+        ("0.0", ("noncanonical_value",)),
+        (" 0 ", ("noncanonical_value",)),
+        ("00", ("noncanonical_value",)),
+    ],
+)
+def test_menu_writes_require_unambiguous_values(raw, blockers):
+    mode = plant_menu_select({"value": raw, "readOnly": False, "options": [0]}, {0: "first"})
+    assert mode and mode.value == 0
+    assert mode.write_blockers == blockers
+    assert mode.read_only == bool(blockers)
+    if blockers:
+        assert mode.raw_value is None
+        with pytest.raises(ValueError, match="read-only"):
+            mode.validate_change(0)
+    else:
+        assert mode.raw_value == raw
+        assert type(mode.raw_value) is (str if isinstance(raw, str) else int)
+        mode.validate_change(0)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("readOnly", False),
+        ("ro", False),
+        ("isReadOnly", False),
+        ("invalid", False),
+        ("error", False),
+        ("enabled", True),
+        ("writable", True),
+        ("editable", True),
+        ("available", True),
+        ("isAvailable", True),
+    ],
+)
+@pytest.mark.parametrize("value", [0, 0.0])
+def test_menu_permission_checks_preserve_boolean_semantics(name, expected, value):
+    item = {"value": value, "options": [0], "readOnly": False}
+    for flag in (expected, None, int(expected), "PRIVATE", ["PRIVATE"], {"detail": "PRIVATE"}):
+        mode = plant_menu_select({**item, name: flag}, {0: "first"})
+        assert mode is not None
+        assert "PRIVATE" not in repr(mode)
+        assert mode.read_only is (flag is not expected)
+        assert mode.write_blockers == (
+            () if flag is expected else (f"{name}_must_be_{str(expected).lower()}",)
+        )
+
+
+@pytest.mark.parametrize("value", [0.5, 1.0000000000000002, float("inf"), float("-inf"), 3.0])
+def test_menu_never_rounds_or_accepts_unoffered_float_codes(value):
+    item = {"value": value, "readOnly": False, "options": [0.0, 1.0]}
+    assert plant_menu_select(item, {0: "first", 1: "second", 3: "unoffered"}) is None
+
+
+def test_plant_menu_requires_known_distinct_codes_and_ignores_labels():
+    states = {0: "first", 1: "second", 2: "third"}
+    item = {
+        "value": "0.0",
+        "readOnly": False,
+        "dropDownOptions": [{"value": "2", "text": "PRIVATE"}, {"value": 0}],
+    }
+    mode = plant_menu_select(item, states)
+    assert mode and mode.current_label == "first" and mode.read_only
+    assert [option.label for option in mode.options] == ["third", "first"]
+    for value in (True, False, None, "PRIVATE", 1.5, 1, 15, float("nan")):
+        assert plant_menu_select({**item, "value": value}, states) is None
+    for choices in (None, {}, [], [0, "0"], [0, False], [0, 3], [0, {}], [0, 1, 2, 3]):
+        assert plant_menu_select({"value": 0, "options": choices}, states) is None
+    for flag in ("invalid", "error", "enabled", "available", "isAvailable"):
+        assert plant_menu_select({**item, flag: flag in ("invalid", "error")}, states) is None

@@ -1,4 +1,4 @@
-"""ELCO Aerotop integration."""
+"""ELCO Heat Pumps integration."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up ELCO Aerotop from a config entry.
+    """Set up ELCO Heat Pumps from a config entry.
 
     The first gateway fetch runs in the background so a slow Remocon response
     does not delay Home Assistant startup; each platform registers its
@@ -58,11 +58,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         api,
         entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
     )
+    coordinator.registered_device_name = _prepare_device(hass, entry.entry_id, api.gateway_id)
     entry.runtime_data = coordinator
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     # Platform discovery listeners keep polling alive before entities exist.
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    _clear_legacy_configuration_url(hass, entry.entry_id, api.gateway_id)
     coordinator.initial_refresh_task = entry.async_create_background_task(
         hass,
         coordinator.async_refresh(),
@@ -72,12 +72,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-def _clear_legacy_configuration_url(hass: HomeAssistant, entry_id: str, gateway_id: str) -> None:
-    """Remove the configuration URL saved by releases before 0.2.3."""
+def _prepare_device(hass: HomeAssistant, entry_id: str, gateway_id: str) -> str | None:
+    """Keep the original device name for entity IDs, including later discoveries."""
     registry = dr.async_get(hass)
     for device in dr.async_entries_for_config_entry(registry, entry_id):
-        if (DOMAIN, gateway_id) in device.identifiers and device.configuration_url is not None:
+        if (DOMAIN, gateway_id) not in device.identifiers:
+            continue
+        if device.configuration_url is not None:
+            # Remove the configuration URL saved by releases before 0.2.3.
             registry.async_update_device(device.id, configuration_url=None)
+        # Home Assistant manages name_by_user separately from our default.
+        return device.name
+    return None
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -86,7 +92,7 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload an ELCO Aerotop config entry."""
+    """Unload a gateway and its entities."""
     coordinator = entry.runtime_data
     coordinator.unloading = True
     await coordinator.async_stop_background_discovery()

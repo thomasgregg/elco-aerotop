@@ -108,6 +108,10 @@ async def test_two_galevo_entries_isolate_options_and_permissions(hass, monkeypa
     other = "TESTSECOND"
     await hass.config.async_set_time_zone("Europe/Berlin")
     first_api, _, _ = _gateway(monkeypatch, GATEWAY_ID)
+    first_api.async_get_features.return_value["hybridSys"] = True
+    first_api.async_get_galevo_plant_menu.return_value = {
+        "U6_9_3": {"id": "U6_9_3", "value": 0, "options": [0, 1, 2]}
+    }
     second_api, items, raw = _gateway(monkeypatch, other, em20=second_em20)
     apis = {GATEWAY_ID: first_api, other: second_api}
     monkeypatch.setattr(elco_aerotop, "ElcoApiClient", lambda *args: apis[args[3]])
@@ -122,16 +126,14 @@ async def test_two_galevo_entries_isolate_options_and_permissions(hass, monkeypa
     for item in items.values():
         item["readOnly"] = True
     raw.update(comf={"value": 21, "ro": True}, econ={"value": 17, "ro": True})
-    for gateway in apis:
-        if gateway == GATEWAY_ID or second_em20:
-            er.async_get(hass).async_get_or_create(
-                "binary_sensor", DOMAIN, f"{gateway}_dhw_charging"
-            )
     await _start_pair(hass, first, second)
 
     def state(domain, key, gateway=other):
         return hass.states.get(_row(hass, domain, key, gateway).entity_id)
 
+    assert state("sensor", "tank_charge_mode", GATEWAY_ID).state == "standard"
+    assert not _row(hass, "sensor", "tank_charge_mode", other)
+    second_api.async_get_galevo_plant_menu.assert_not_awaited()
     assert first.runtime_data.use_tank_charging and not second.runtime_data.use_tank_charging
     assert (
         first.runtime_data.use_schedule_aware_dhw and not second.runtime_data.use_schedule_aware_dhw

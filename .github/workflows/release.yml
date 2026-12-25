@@ -32,7 +32,10 @@ jobs:
           release = json.loads(subprocess.check_output(["gh", "api", endpoint]))
           title = release["name"] or ""
           version = re.escape(release["tag_name"].removeprefix("v"))
-          prefix = re.compile(rf"^(?:ELCO Aerotop\s+)?(?:Release\s+)?v?{version}(?=$|[\s:·–—-])", re.I)
+          prefix = re.compile(
+              rf"^(?:ELCO (?:Aerotop|Heat Pumps)\s+)?(?:Release\s+)?v?{version}(?=$|[\s:·–—-])",
+              re.I,
+          )
           summary = title.strip()
           while match := prefix.match(summary):
               summary = summary[match.end():].lstrip(" \t:·–—-")

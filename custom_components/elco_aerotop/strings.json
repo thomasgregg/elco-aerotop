@@ -1,5 +1,5 @@
 {
-  "title": "ELCO Aerotop",
+  "title": "ELCO Heat Pumps",
   "common": {
     "holiday": "Heating holiday",
     "holiday_reduced": "Heating holiday (Reduced)",
@@ -63,7 +63,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "ELCO Aerotop options",
+        "title": "ELCO Heat Pumps options",
         "data": {
           "scan_interval": "Polling interval in seconds",
           "tank_charging": "Use tank temperature and flow to estimate hot-water charging (experimental)",
@@ -129,6 +129,14 @@
       "zone_reduced_temperature": { "name": "Zone {zone} reduced temperature" }
     },
     "select": {
+      "tank_charge_mode": {
+        "name": "Tank charge mode",
+        "state": {
+          "standard": "Standard",
+          "heat_pump_only": "Heat pump only",
+          "fast": "Fast"
+        }
+      },
       "dhw_mode": { "name": "Domestic hot water mode" },
       "plant_mode": { "name": "Plant mode" },
       "zone_holiday_operating_level": { "name": "Zone {zone} holiday operating level" },
@@ -244,6 +252,14 @@
       "owner_mobile_phone": { "name": "Owner mobile phone" },
       "owner_phone": { "name": "Owner phone" },
       "plant_location": { "name": "Plant location" },
+      "tank_charge_mode": {
+        "name": "Tank charge mode",
+        "state": {
+          "standard": "Standard",
+          "heat_pump_only": "Heat pump only",
+          "fast": "Fast"
+        }
+      },
       "plant_mode_status": { "name": "Plant mode status" },
       "plant_name": { "name": "Plant name" },
       "plant_owner": { "name": "Plant owner" },

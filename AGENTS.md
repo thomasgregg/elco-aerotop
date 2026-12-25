@@ -1,4 +1,4 @@
-# ELCO Aerotop — agent working rules
+# ELCO Heat Pumps — agent working rules
 
 Custom Home Assistant integration for ELCO/Ariston Remocon.net gateways
 (Galevo and BSB controller families). The project is open source.
@@ -22,10 +22,22 @@ Custom Home Assistant integration for ELCO/Ariston Remocon.net gateways
 - **Do not modify files via shell commands** (heredocs, sed, awk, patch,
   redirects) — use the editor/file-edit tools so changes land in the IDE.
 
+## Shared gateway polling
+
+- Follow [Refresh timing](docs/discovery.md#refresh-timing) for both controller
+  families. Every entity uses `ElcoAerotopEntity` and reads the entry coordinator's
+  snapshot. Keep cloud calls out of entity properties, timers and setup callbacks.
+- Reuse an existing response or extend its batch before adding a request. Assign
+  new batches to the coordinator's elapsed-time plan. Preserve per-gateway locks,
+  backoff, manual refresh and targeted command confirmation.
+- For changes to polling, update the timing table and the request expectations in
+  `integration_tests/test_polling_contract.py` together. Test missing capabilities,
+  failure and recovery with synthetic data. See [Adding a reading](docs/discovery.md#adding-a-reading).
+
 ## Release notes
 
 - Use a short, descriptive GitHub release title such as `Fix Remocon gateway ID handling`.
-  Put the version in the tag. HACS already puts that tag before the release title.
+  Put the version in the tag. The Marketplace already puts that tag before the release title.
 - Start the notes with the changes. Add a heading when it helps readers find a distinct section.
 
 ## Verification

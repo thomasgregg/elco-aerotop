@@ -103,7 +103,7 @@ async def test_pressure_switches_sources_without_reload(hass, monkeypatch):
         ({"valueAsNumber": 1.2}, "1.2"),
     ]:
         api.async_get_bsb_points.return_value = {"340067": fallback}
-        entry.runtime_data._polls_until_slow_discovery = 0
+        entry.runtime_data._hourly_due = 0
         await entry.runtime_data.async_refresh()
         await hass.async_block_till_done(wait_background_tasks=True)
         assert hass.states.get(initial.entity_id).state == expected_state

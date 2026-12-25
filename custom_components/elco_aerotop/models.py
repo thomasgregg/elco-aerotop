@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from math import isfinite
@@ -244,6 +245,16 @@ def bsb_point_available(point: Any) -> bool:
     return True
 
 
+def bsb_temperature(point: Any) -> float | None:
+    """Decode a usable controller temperature in degrees Celsius."""
+    if not bsb_point_available(point) or point.get("unit") not in (None, "", "°C", "C"):
+        return None
+    value = bsb_point_value(point)
+    if isinstance(value, str):
+        value = value.strip().removesuffix("°C")
+    return parse_number(value)
+
+
 def bsb_live_number(point: Any, *, unit: str | None = None) -> float | None:
     """Read the portal's engineering value, honoring text and out-of-service markers."""
     if not bsb_point_available(point) or point.get("enumOptions") or point.get("fields"):
@@ -374,9 +385,9 @@ class SelectVariable:
         return next((option.label for option in self.options if option.value == self.value), None)
 
     def value_for_label(self, label: str) -> int:
-        for option in self.options:
-            if option.label == label:
-                return option.value
+        matches = [option.value for option in self.options if option.label == label]
+        if len(matches) == 1:
+            return matches[0]
         raise ValueError(f"Unsupported option: {label}")
 
 
@@ -496,6 +507,31 @@ def _galevo_zone_temperature(raw: Any, item: dict[str, Any] | None) -> NumericVa
     return replace(variable, read_only=True) if read_only or item_read_only(item) else variable
 
 
+def _galevo_options(item: dict[str, Any]) -> Iterator[tuple[int, str | None]]:
+    """Pair numeric dataItems options with the corresponding localized labels."""
+    allowed = item.get("options")
+    labels = item.get("optTexts")
+    if not isinstance(allowed, list):
+        return
+    for index, raw in enumerate(allowed):
+        code = parse_number(raw)
+        if code is None or not code.is_integer():
+            continue
+        label = labels[index] if isinstance(labels, list) and index < len(labels) else None
+        yield int(code), str(label) if label is not None else None
+
+
+def galevo_item_label(item: dict[str, Any] | None) -> str | float | None:
+    """Preserve numeric readings when the portal supplies no label."""
+    value = _galevo_value(item)
+    if value is None or not item:
+        return None
+    for code, label in _galevo_options(item):
+        if code == value and label is not None:
+            return label
+    return value
+
+
 def _galevo_select(
     item: dict[str, Any] | None,
     remap: dict[int, int] | None = None,
@@ -506,22 +542,10 @@ def _galevo_select(
         return SelectVariable(value=None)
     raw_value = _galevo_value(item)
     value = int(raw_value) if raw_value is not None and raw_value.is_integer() else None
-    options: list[Option] = []
-    allowed = item.get("options")
-    labels = item.get("optTexts")
-    if isinstance(allowed, list):
-        for index, option_value in enumerate(allowed):
-            option = parse_number(option_value)
-            if option is None or not option.is_integer():
-                continue
-            raw_int = int(option)
-            if isinstance(labels, list) and index < len(labels) and labels[index] is not None:
-                label = str(labels[index])
-            elif default_labels and raw_int in default_labels:
-                label = default_labels[raw_int]
-            else:
-                label = str(raw_int)
-            options.append(Option(raw_int, label))
+    options = [
+        Option(code, label if label is not None else (default_labels or {}).get(code, str(code)))
+        for code, label in _galevo_options(item)
+    ]
     if remap:
         value = remap.get(value) if value is not None else None
         options = [
@@ -531,6 +555,79 @@ def _galevo_select(
         value=value,
         options=tuple(options),
         read_only=item_read_only(item) or not galevo_item_available(item),
+    )
+
+
+# Only readOnly is mandatory. Optional flags must agree when present.
+_MENU_WRITE_FLAGS = {
+    "readOnly": False,
+    "ro": False,
+    "isReadOnly": False,
+    "invalid": False,
+    "error": False,
+    "enabled": True,
+    "writable": True,
+    "editable": True,
+    "available": True,
+    "isAvailable": True,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class PlantMenuMode(SelectVariable):
+    """Keep the R2 prevValue for writes and explain unavailable controls."""
+
+    raw_value: str | int | None = None
+    write_blockers: tuple[str, ...] = ()
+
+    def validate_change(self, value: int) -> None:
+        if self.read_only or self.value is None or self.raw_value is None:
+            raise ValueError("Plant menu setting is unavailable or read-only")
+        if type(value) is not int or not any(option.value == value for option in self.options):
+            raise ValueError("Unsupported plant menu option")
+
+
+def plant_menu_select(item: dict[str, Any], states: dict[int, str]) -> PlantMenuMode | None:
+    """Decode a PlantMenu dropdown without trusting localized labels or option order."""
+    if not galevo_item_available(item) or item.get("enabled") is False:
+        return None
+    choices = item.get("dropDownOptions", item.get("options"))
+    if not isinstance(choices, list) or not 1 <= len(choices) <= len(states):
+        return None
+    options: dict[int, Option] = {}
+    for choice in choices:
+        code = parse_number(choice.get("value") if isinstance(choice, dict) else choice)
+        if code is None or not code.is_integer() or int(code) not in states or int(code) in options:
+            return None
+        key = int(code)
+        options[key] = Option(key, states[key])
+    value = parse_number(item.get("value"))
+    if value is None or not value.is_integer() or int(value) not in options:
+        return None
+    raw = item["value"]
+    # Derive diagnostics and the write decision from the same checks. Never cache the row.
+    blockers: list[str] = []
+    for name, expected in _MENU_WRITE_FLAGS.items():
+        if name not in item:
+            if name == "readOnly":
+                blockers.append("readOnly_missing")
+            continue
+        flag = item[name]
+        if flag is not expected:
+            blockers.append(f"{name}_must_be_{str(expected).lower()}")
+    # The portal sends numeric prevValue as an integer, even when Refresh returns
+    # a float. The exact integer and offered-option checks above rule out rounding.
+    previous = int(value) if type(raw) is float else raw
+    if type(previous) not in (str, int):
+        blockers.append("unsupported_value_type")
+    elif str(previous) != str(int(value)):
+        blockers.append("noncanonical_value")
+    return PlantMenuMode(
+        value=int(value),
+        options=tuple(options.values()),
+        read_only=bool(blockers),
+        raw_value=None if blockers else previous,
+        write_blockers=tuple(blockers),
     )
 
 
@@ -926,6 +1023,7 @@ class ReadOnlyDiscovery:
     bus_errors: list[Any] | None = None
     bsb_points: dict[str, Any] = field(default_factory=dict)
     bsb_live_points: dict[str, Any] = field(default_factory=dict)
+    plant_menu: dict[str, SelectVariable] = field(default_factory=dict)
     menu_items: dict[str, dict[str, Any]] = field(default_factory=dict)
     bus_devices: list[dict[str, Any]] = field(default_factory=list)
     # Galevo consumption series from reports/consSequencesApi8: [{k, p, v}]
@@ -943,6 +1041,12 @@ class ReadOnlyDiscovery:
         """Return a discovered system-data item."""
         return self.system_items.get(f"{item_id}:{zone}")
 
+    @property
+    def plant_mode(self) -> SelectVariable:
+        """Use the same dataItems decoder for the plant, DHW and zone controls."""
+        mode = _galevo_select(self.system_item("PlantMode"))
+        return mode if mode.value is not None else SelectVariable(None, read_only=True)
+
     def system_value(self, item_id: str, zone: int = 0) -> Any:
         """Return a discovered system-data item value."""
         item = self.system_item(item_id, zone)
@@ -959,3 +1063,4 @@ class ElcoData:
     discovery: ReadOnlyDiscovery = field(default_factory=ReadOnlyDiscovery)
     captured_at: datetime = field(default_factory=lambda: datetime.now(UTC), compare=False)
     unavailable_zones: tuple[int, ...] = ()
+    dhw_period_at_capture: str | None = None

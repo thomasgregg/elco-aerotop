@@ -1,4 +1,4 @@
-"""Constants for the ELCO Aerotop integration."""
+"""Constants for the ELCO Heat Pumps integration."""
 
 from __future__ import annotations
 
@@ -6,7 +6,8 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "elco_aerotop"
-CONFIG_ENTRY_MINOR_VERSION: Final = 3
+DEVICE_NAME: Final = "ELCO Heat Pump"
+CONFIG_ENTRY_MINOR_VERSION: Final = 4
 DEFAULT_BASE_URL: Final = "https://www.remocon-net.remotethermo.com"
 DEFAULT_SCAN_INTERVAL: Final = 3600
 MIN_SCAN_INTERVAL: Final = 60
@@ -56,6 +57,13 @@ SYSTEM_TYPE_AC: Final = 10
 
 # Galevo-family mobile reads (APK ZoneService/PlantService/DataItemService).
 GALEVO_ZONE_PATH: Final = "/api/v2/remote/zones/{gateway_id}/{zone}"
+# R2 PlantMenu parameters for hybrid systems with visible domestic hot water.
+# Map verified numeric codes to stable HA state keys regardless of portal language.
+GALEVO_HYBRID_DHW_MENU: Final = {
+    "U6_9_3": ("tank_charge_mode", {0: "standard", 1: "heat_pump_only", 2: "fast"}),
+}
+# A verified read alone must never expose a new command.
+GALEVO_WRITABLE_MENU_IDS: Final = frozenset({"U6_9_3"})
 GALEVO_HOME_DATA_PATH: Final = "/R2/PlantHome/GetData/{gateway_id}"
 # R2 PlantHome/SetData: browser-app write path, verified in the HAR capture —
 # kept documented (see docs/protocol.md) though plant-mode writes now use the

@@ -1,4 +1,4 @@
-"""Sensors for ELCO Aerotop."""
+"""Sensors for ELCO Heat Pumps."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ from .const import (
     BSB_ENTITY_ADDRESSES,
     BSB_LIVE_POINTS,
     BSB_METERING_GROUPS,
+    GALEVO_HYBRID_DHW_MENU,
     SYSTEM_TYPE_BSB,
     SYSTEM_TYPE_GALEVO,
 )
@@ -58,7 +59,9 @@ from .models import (
     bsb_point_field_value,
     bsb_point_value,
     bsb_runtime_hours,
+    bsb_temperature,
     galevo_item_available,
+    galevo_item_label,
     parse_number,
 )
 from .pressure import heating_circuit_pressure
@@ -363,33 +366,8 @@ def _bsb_value(data: ElcoData, address: str) -> str | float | None:
     return parse_number(value)
 
 
-def _bsb_temperature(data: ElcoData, address: str) -> float | None:
-    point = data.discovery.bsb_points.get(address)
-    if not isinstance(point, dict) or point.get("unit") not in (None, "", "°C", "C"):
-        return None
-    value = _bsb_value(data, address)
-    if isinstance(value, str):
-        value = value.removesuffix("°C")
-    return parse_number(value)
-
-
 def _has_system_item(data: ElcoData, item_id: str, zone: int = 0) -> bool:
     return system_item_number(data, item_id, zone) is not None
-
-
-def _system_item_label(data: ElcoData, item_id: str, zone: int = 0) -> str | float | None:
-    """Return the localized enum label of a data item, else its raw value."""
-    item = data.discovery.system_item(item_id, zone)
-    if not item or not galevo_item_available(item):
-        return None
-    value = parse_number(item.get("value"))
-    labels = item.get("optTexts")
-    options = item.get("options")
-    if value is not None and isinstance(labels, list) and isinstance(options, list):
-        for index, option in enumerate(options):
-            if index < len(labels) and parse_number(option) == value:
-                return str(labels[index])
-    return value
 
 
 # eWeather enum from the mobile app (data.local.models.eWeather): day values
@@ -419,7 +397,7 @@ _GALEVO_WEATHER_LABELS = {
 
 def _galevo_weather_label(data: ElcoData) -> str | float | None:
     """Return the eWeather condition name for the Weather item value."""
-    value = _system_item_label(data, "Weather")
+    value = galevo_item_label(data.discovery.system_item("Weather"))
     if isinstance(value, str):
         return value
     if value is None:
@@ -798,7 +776,9 @@ def _create_entities(
             ElcoSensor(
                 coordinator,
                 key,
-                lambda state, source=item_id: _system_item_label(state, source),
+                lambda state, source=item_id: galevo_item_label(
+                    state.discovery.system_item(source)
+                ),
                 entity_category=entity_category,
                 enabled_default=enabled_default,
             )
@@ -943,12 +923,30 @@ def _create_entities(
                     )
                 )
 
+        for key, states in GALEVO_HYBRID_DHW_MENU.values():
+            if "plant_menu" not in data.discovery.probe_status:
+                continue
+            entities.append(
+                ElcoSensor(
+                    coordinator,
+                    key,
+                    lambda state, name=key: (
+                        mode.current_label
+                        if (mode := state.discovery.plant_menu.get(name))
+                        else None
+                    ),
+                    enum_options=list(states.values()),
+                    probe="plant_menu",
+                    available_fn=lambda state, name=key: name in state.discovery.plant_menu,
+                )
+            )
+
         if _has_system_item(data, "PlantMode"):
             entities.append(
                 ElcoSensor(
                     coordinator,
                     "plant_mode_status",
-                    lambda state: _system_item_label(state, "PlantMode"),
+                    lambda state: galevo_item_label(state.discovery.system_item("PlantMode")),
                 )
             )
         if data.plant.dhw_mode.value is not None:
@@ -1022,8 +1020,8 @@ def _create_entities(
                 ElcoSensor(
                     coordinator,
                     "name",
-                    lambda state, zone_id=zone_number: _system_item_label(
-                        state, "ZoneName", zone_id
+                    lambda state, zone_id=zone_number: galevo_item_label(
+                        state.discovery.system_item("ZoneName", zone_id)
                     ),
                     entity_category=EntityCategory.DIAGNOSTIC,
                     zone_number=zone_number,
@@ -1199,7 +1197,7 @@ def _create_entities(
                 coordinator,
                 key,
                 lambda state, bsb_address=address, numeric=temperature: (
-                    _bsb_temperature(state, bsb_address)
+                    bsb_temperature(state.discovery.bsb_points.get(bsb_address))
                     if numeric
                     else _bsb_value(state, bsb_address)
                 ),
@@ -1285,7 +1283,9 @@ def _create_entities(
             ElcoSensor(
                 coordinator,
                 key,
-                lambda state, bsb_address=address: _bsb_temperature(state, bsb_address),
+                lambda state, bsb_address=address: bsb_temperature(
+                    state.discovery.bsb_points.get(bsb_address)
+                ),
                 temperature=True,
                 entity_category=EntityCategory.DIAGNOSTIC if diagnostic else None,
                 address=address,
@@ -1309,7 +1309,9 @@ def _create_entities(
                 ElcoSensor(
                     coordinator,
                     key,
-                    lambda state, bsb_address=address: _bsb_temperature(state, bsb_address),
+                    lambda state, bsb_address=address: bsb_temperature(
+                        state.discovery.bsb_points.get(bsb_address)
+                    ),
                     temperature=True,
                     entity_category=EntityCategory.DIAGNOSTIC,
                     address=address,

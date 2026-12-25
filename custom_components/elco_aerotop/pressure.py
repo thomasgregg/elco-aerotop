@@ -19,7 +19,11 @@ def heating_circuit_pressure(data: ElcoData) -> float | None:
     if primary is not None or data.discovery.system_type == SYSTEM_TYPE_GALEVO:
         return primary
     address = BSB_ENTITY_ADDRESSES["heating_circuit_pressure"]
-    point = data.discovery.bsb_points.get(address)
+    return bsb_pressure(data.discovery.bsb_points.get(address))
+
+
+def bsb_pressure(point: Any) -> float | None:
+    """Decode the dedicated fallback pressure point."""
     return parse_number(bsb_point_value(point)) if bsb_point_available(point) else None
 
 

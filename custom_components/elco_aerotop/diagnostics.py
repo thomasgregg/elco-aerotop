@@ -1,9 +1,10 @@
-"""Diagnostics for ELCO Aerotop."""
+"""Diagnostics for ELCO Heat Pumps."""
 
 from __future__ import annotations
 
 from collections import Counter
 from dataclasses import asdict, fields
+from typing import Any
 
 from homeassistant.components.automation import automations_with_entity
 from homeassistant.components.script import scripts_with_entity
@@ -23,7 +24,15 @@ from .const import (
     MENU_ITEM_HP_STATUS_IDS,
 )
 from .diagnostic_utils import sanitize_diagnostics
-from .models import ElcoData, NumericVariable, PlantState, SelectVariable, ZoneState, parse_number
+from .models import (
+    ElcoData,
+    NumericVariable,
+    PlantMenuMode,
+    PlantState,
+    SelectVariable,
+    ZoneState,
+    parse_number,
+)
 
 _FEATURES = {
     "hpSys",
@@ -93,17 +102,24 @@ def _readings(records: dict, keys: set[str]) -> dict:
     return result
 
 
+def _select(value: SelectVariable) -> dict:
+    result: dict[str, Any] = {
+        "value": value.value,
+        "read_only": value.read_only,
+        "options": [option.value for option in value.options],
+    }
+    if isinstance(value, PlantMenuMode) and value.write_blockers:
+        result["write_blockers"] = list(value.write_blockers)
+    return result
+
+
 def _state(state: PlantState | ZoneState) -> dict:
     """Use normalized HA values and permissions without copying raw data or holiday dates."""
     result: dict[str, object] = {}
     for field in fields(state):
         value = getattr(state, field.name)
         if isinstance(value, SelectVariable):
-            result[field.name] = {
-                "value": value.value,
-                "read_only": value.read_only,
-                "options": [option.value for option in value.options],
-            }
+            result[field.name] = _select(value)
         elif isinstance(value, NumericVariable):
             result[field.name] = asdict(value)
         elif value is None or isinstance(value, bool | int | float):
@@ -136,6 +152,7 @@ def _snapshot(data: ElcoData) -> dict:
             "features": features,
             "probe_status": discovery.probe_status,
             "system_items": _readings(discovery.system_items, item_keys),
+            "plant_menu": {key: _select(mode) for key, mode in discovery.plant_menu.items()},
             "menu_items": _readings(discovery.menu_items, _MENU_KEYS),
             "bsb_points": _readings(discovery.bsb_points, _POINT_KEYS),
             "bsb_live_points": _readings(discovery.bsb_live_points, set(BSB_LIVE_POINTS.values())),

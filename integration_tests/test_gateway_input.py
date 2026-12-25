@@ -59,6 +59,21 @@ def legacy_device_and_entity(hass, entry):
     return device, entity
 
 
+@pytest.mark.parametrize("manual", [False, True])
+async def test_unexpected_setup_failure_hides_exception_details(hass, monkeypatch, caplog, manual):
+    method = "_validate" if manual else "_async_discover_plants"
+    failure = AsyncMock(side_effect=RuntimeError("PRIVATE_SETUP_DETAILS"))
+    monkeypatch.setattr(ElcoAerotopConfigFlow, method, failure)
+    data = {**INPUT, "gateway_id": GATEWAY_ID} if manual else dict(INPUT)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "user"}, data=data
+    )
+    assert result["errors"] == {"base": "unknown"}
+    assert "Unexpected Remocon setup failure (RuntimeError)" in caplog.text
+    assert "PRIVATE_SETUP_DETAILS" not in caplog.text
+    assert not any(record.exc_info for record in caplog.records if "Remocon" in record.message)
+
+
 async def test_dashboard_url_is_normalized_before_setup(hass, monkeypatch):
     fake_gateway(monkeypatch)
     validate = AsyncMock(return_value={})
@@ -70,6 +85,7 @@ async def test_dashboard_url_is_normalized_before_setup(hass, monkeypatch):
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["result"].unique_id == GATEWAY_ID
+    assert result["result"].title == f"ELCO Heat Pump {GATEWAY_ID}"
     assert result["result"].data["gateway_id"] == GATEWAY_ID
     validate.assert_awaited_once_with({**INPUT, "gateway_id": GATEWAY_ID})
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -105,6 +121,13 @@ async def test_invalid_or_duplicate_gateway_skips_api_validation(
     validate.assert_not_awaited()
 
 
+async def test_migration_repairs_only_the_gateway_part_of_legacy_title(hass):
+    entry = legacy_entry(hass)
+    hass.config_entries.async_update_entry(entry, title=f"ELCO Aerotop {LEGACY_GATEWAY_ID}")
+    assert await elco_aerotop.async_migrate_entry(hass, entry)
+    assert entry.title == f"ELCO Aerotop {GATEWAY_ID}"
+
+
 async def test_gateway_migration_keeps_registry_ids_and_user_settings(hass, monkeypatch):
     api, _ = fake_gateway(monkeypatch)
     entry = legacy_entry(hass)
@@ -130,6 +153,7 @@ async def test_gateway_migration_keeps_registry_ids_and_user_settings(hass, monk
     assert len(devices) == 1
     assert devices[0].id == device.id
     assert devices[0].identifiers == {(DOMAIN, GATEWAY_ID), (DOMAIN, "SECONDARY-IDENTIFIER")}
+    assert devices[0].name == "Old device"
     assert devices[0].name_by_user == "My heat pump"
     assert devices[0].configuration_url is None
     assert await elco_aerotop.async_migrate_entry(hass, entry)

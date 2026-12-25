@@ -1,4 +1,4 @@
-"""Galevo toggle controls for ELCO Aerotop."""
+"""Galevo toggle controls for ELCO Heat Pumps."""
 
 from __future__ import annotations
 

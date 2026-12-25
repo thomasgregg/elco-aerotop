@@ -1,6 +1,7 @@
 """Verify language-independent defaults and compatibility with existing ELCO IDs."""
 
 import pytest
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from test_galevo_beta import galevo_fixture as galevo_fixture
 from test_galevo_beta import galevo_metering as galevo_metering
@@ -8,7 +9,8 @@ from test_lifecycle import DOMAIN, GATEWAY_ID, fake_gateway, make_entry
 
 from custom_components.elco_aerotop.const import MENU_ITEM_HP_STATUS_IDS
 
-DEVICE_SLUG = f"elco_aerotop_{GATEWAY_ID.lower()}"
+DEVICE_SLUG = f"elco_heat_pump_{GATEWAY_ID.lower()}"
+LEGACY_SLUG = f"elco_aerotop_{GATEWAY_ID.lower()}"
 
 
 @pytest.mark.freeze_time("2026-07-01T12:00:00Z", real_asyncio=True)
@@ -79,20 +81,28 @@ async def test_upgrade_keeps_legacy_and_custom_entity_ids(hass, monkeypatch, req
     else:
         _, entry, _ = request.getfixturevalue("galevo_fixture")
 
+    title = f"ELCO Aerotop {GATEWAY_ID}"
+    hass.config_entries.async_update_entry(entry, title=title)
+    devices = dr.async_get(hass)
+    device = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, GATEWAY_ID)}, name=title
+    )
     registry = er.async_get(hass)
     legacy = registry.async_get_or_create(
         "sensor",
         DOMAIN,
         f"{GATEWAY_ID}_last_successful_update",
-        suggested_object_id=f"{DEVICE_SLUG}_letzte_erfolgreiche_aktualisierung",
+        suggested_object_id=f"{LEGACY_SLUG}_letzte_erfolgreiche_aktualisierung",
         config_entry=entry,
+        device_id=device.id,
     )
     refresh = registry.async_get_or_create(
         "button",
         DOMAIN,
         f"{GATEWAY_ID}_refresh",
-        suggested_object_id=f"{DEVICE_SLUG}_aktualisieren",
+        suggested_object_id=f"{LEGACY_SLUG}_aktualisieren",
         config_entry=entry,
+        device_id=device.id,
     )
     custom = registry.async_update_entity(
         refresh.entity_id, new_entity_id="button.my_heat_pump_refresh", name="My heat pump refresh"
@@ -101,8 +111,9 @@ async def test_upgrade_keeps_legacy_and_custom_entity_ids(hass, monkeypatch, req
         "binary_sensor",
         DOMAIN,
         f"{GATEWAY_ID}_gateway_online",
-        suggested_object_id=f"{DEVICE_SLUG}_gateway_alt",
+        suggested_object_id=f"{LEGACY_SLUG}_gateway_alt",
         config_entry=entry,
+        device_id=device.id,
         disabled_by=er.RegistryEntryDisabler.USER,
     )
     await hass.config.async_update(language="de", country="DE")
@@ -110,16 +121,56 @@ async def test_upgrade_keeps_legacy_and_custom_entity_ids(hass, monkeypatch, req
     await hass.async_block_till_done(wait_background_tasks=True)
 
     def check_preserved_ids():
+        assert entry.title == title
+        assert devices.async_get(device.id).name == title
+        assert len(dr.async_entries_for_config_entry(devices, entry.entry_id)) == 1
+        # Newly discovered entities on an existing gateway keep the old prefix too.
+        thermostat = registry.async_get_entity_id(
+            "climate", DOMAIN, f"{GATEWAY_ID}_zone_1_thermostat"
+        )
+        assert thermostat == f"climate.{LEGACY_SLUG}_zone_1_thermostat"
+        assert registry.async_get(thermostat).device_id == device.id
         for original in (legacy, custom, disabled):
             entity_id = registry.async_get_entity_id(original.domain, DOMAIN, original.unique_id)
             assert entity_id == original.entity_id
+            assert registry.async_get(entity_id).id == original.id
         assert registry.async_get(custom.entity_id).name == "My heat pump refresh"
         assert registry.async_get(disabled.entity_id).disabled_by is er.RegistryEntryDisabler.USER
         assert hass.states.get(legacy.entity_id) is not None
         assert hass.states.get(custom.entity_id) is not None
 
     check_preserved_ids()
+    devices.async_update_device(device.id, name_by_user="Custom device")
     await hass.config.async_update(language="en")
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     check_preserved_ids()
+    assert devices.async_get(device.id).name_by_user == "Custom device"
+
+
+@pytest.mark.parametrize(
+    ("family", "header", "metadata", "expected"),
+    [
+        ("bsb", {}, {}, "Heat Pump / BSB"),
+        ("galevo", {"applianceModel": "  "}, {}, "Heat Pump / Galevo"),
+        ("bsb", {"applianceModel": "AQUATOP S"}, {"wheModel": "Other"}, "AQUATOP S"),
+        ("bsb", {"ApplianceModel": "AEROTOP SPK"}, {}, "AEROTOP SPK"),
+        ("galevo", {"applianceModel": " "}, {"wheModel": "Hybrid Flex"}, "Hybrid Flex"),
+    ],
+)
+async def test_gateway_model_and_new_device_name(
+    hass, monkeypatch, request, family, header, metadata, expected
+):
+    if family == "bsb":
+        api, _ = fake_gateway(monkeypatch)
+        entry = make_entry(hass)
+    else:
+        api, entry, _ = request.getfixturevalue("galevo_fixture")
+    api.async_get_plant_header.return_value = header
+    api.async_get_plant_metadata.return_value = metadata
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    device = dr.async_get(hass).async_get_device_by_identifier((DOMAIN, GATEWAY_ID), entry.entry_id)
+    assert device.name == f"ELCO Heat Pump {GATEWAY_ID}"
+    assert device.model == expected

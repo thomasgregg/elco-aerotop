@@ -1,4 +1,4 @@
-"""Writable temperatures for ELCO Aerotop."""
+"""Writable temperatures for ELCO Heat Pumps."""
 
 from __future__ import annotations
 

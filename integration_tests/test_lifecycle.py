@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry
@@ -523,15 +524,24 @@ async def test_pending_bsb_diagnostics(hass, monkeypatch):
 async def test_bsb_recovers_entities_and_optional_discovery_on_first_valid_poll(hass, monkeypatch):
     api, _ = fake_gateway(monkeypatch, fail_first=True)
     entry, thermostat, _ = existing_entry(hass)
+    devices = dr.async_get(hass)
+    original = devices.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, GATEWAY_ID)},
+        name=f"ELCO Aerotop {GATEWAY_ID}",
+    )
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     coordinator = entry.runtime_data
     assert coordinator.data is None
+    assert devices.async_get(original.id).name == original.name
     assert api.async_get_bsb_points.await_count == 0
     await coordinator.async_refresh()
     await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(thermostat).state in {"auto", "heat", "cool"}
     assert api.async_get_bsb_points.await_count > 0
+    assert devices.async_get(original.id).name == original.name
+    assert er.async_get(hass).async_get(thermostat).device_id == original.id
 
 
 async def test_unload_cancels_pending_snapshot_before_platforms(hass, monkeypatch):

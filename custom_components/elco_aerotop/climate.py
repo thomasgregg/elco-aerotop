@@ -1,4 +1,4 @@
-"""Native thermostat entities for ELCO Aerotop heating and cooling zones."""
+"""Native thermostat entities for ELCO Heat Pumps heating and cooling zones."""
 
 from __future__ import annotations
 

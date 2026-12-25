@@ -1,4 +1,4 @@
-"""Refresh and holiday buttons for ELCO Aerotop."""
+"""Refresh and holiday buttons for ELCO Heat Pumps."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from .holiday import current_holiday, has_holiday_source
 
 
 class ElcoRefreshButton(ElcoAerotopEntity, ButtonEntity):
-    """Request a core refresh subject to the server's polling backoff."""
+    """Request fresh readings and controller settings, respecting server backoff."""
 
     _attr_icon = "mdi:refresh"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -28,7 +28,7 @@ class ElcoRefreshButton(ElcoAerotopEntity, ButtonEntity):
     @override
     async def async_press(self) -> None:
         """Fetch fresh data from the gateway right now."""
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_manual_refresh()
 
 
 class ElcoCancelHolidayButton(ElcoAerotopEntity, ButtonEntity):

@@ -8,6 +8,7 @@ from contextlib import suppress
 import pytest
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from test_galevo_beta import _plant_mode
 from test_galevo_beta import galevo_fixture as galevo_fixture
@@ -368,27 +369,127 @@ def _binary_state(hass, key):
     return hass.states.get(entity_id) if entity_id else None
 
 
-def _enable_dhw_charging(hass):
-    # The estimate is disabled by default; pre-registering the entry enabled
-    # keeps it active, like a user turning it on in the entity registry.
-    er.async_get(hass).async_get_or_create("binary_sensor", DOMAIN, f"{GATEWAY_ID}_dhw_charging")
-
-
-async def test_dhw_charging_estimate_is_disabled_by_default(hass, em20_fixture):
-    _, entry, core_items, _ = em20_fixture
+@pytest.mark.parametrize("disable_new", [False, True])
+async def test_dhw_charging_uses_first_complete_batch_and_entry_default(
+    hass, em20_fixture, disable_new
+):
+    api, entry, core_items, status_items = em20_fixture
+    hass.config_entries.async_update_entry(entry, pref_disable_new_entities=disable_new)
     core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
-    await _setup(hass, entry)
+    status_items["348"]["value"] = 42.0
+    coordinator = await _setup(hass, entry)
+    assert not coordinator.use_tank_charging
     entity_id = _binary_entity_id(hass, "dhw_charging")
     assert entity_id is not None
-    reg_entry = er.async_get(hass).async_get(entity_id)
-    assert reg_entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
-    assert hass.states.get(entity_id) is None
+    row = er.async_get(hass).async_get(entity_id)
+    if disable_new:
+        assert row.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        assert hass.states.get(entity_id) is None
+    else:
+        assert row.disabled_by is None
+        assert hass.states.get(entity_id).state == "on"
+    batches = [
+        c for c in api.async_get_menu_items.await_args_list if c.args == (MENU_ITEM_HP_STATUS_IDS,)
+    ]
+    assert len(batches) == 1
+
+
+@pytest.mark.parametrize(
+    ("disabled_by", "disable_new", "expected"),
+    [
+        (er.RegistryEntryDisabler.INTEGRATION, False, None),
+        (er.RegistryEntryDisabler.INTEGRATION, True, er.RegistryEntryDisabler.INTEGRATION),
+        (er.RegistryEntryDisabler.USER, False, er.RegistryEntryDisabler.USER),
+        (None, True, None),
+    ],
+)
+async def test_upgrade_preserves_charging_choices(
+    hass, em20_fixture, disabled_by, disable_new, expected
+):
+    _, entry, core, _ = em20_fixture
+    core["ChFlowSetpointTemp:0"] = {"value": 26.0}
+    hass.config_entries.async_update_entry(
+        entry, minor_version=3, pref_disable_new_entities=disable_new
+    )
+    registry = er.async_get(hass)
+    original = registry.async_get_or_create(
+        "binary_sensor",
+        DOMAIN,
+        f"{GATEWAY_ID}_dhw_charging",
+        config_entry=entry,
+        suggested_object_id="custom_tank_signal",
+        disabled_by=disabled_by,
+    )
+    registry.async_update_entity(original.entity_id, name="Custom tank signal")
+    other = registry.async_get_or_create(
+        "binary_sensor",
+        DOMAIN,
+        f"{GATEWAY_ID}_other",
+        config_entry=entry,
+        disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+    )
+    await _setup(hass, entry)
+
+    def check_registry():
+        row = registry.async_get(original.entity_id)
+        assert row.id == original.id and row.name == "Custom tank signal"
+        assert row.disabled_by is expected
+        assert registry.async_get(other.entity_id).disabled_by is other.disabled_by
+        if expected is None:
+            assert hass.states.get(original.entity_id).state == "off"
+        else:
+            assert hass.states.get(original.entity_id) is None
+
+    check_registry()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    check_registry()
+
+
+async def test_upgrade_skips_disabled_device(hass, em20_fixture):
+    _, entry, core, _ = em20_fixture
+    core["ChFlowSetpointTemp:0"] = {"value": 26.0}
+    hass.config_entries.async_update_entry(entry, minor_version=3)
+    devices = dr.async_get(hass)
+    device = devices.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, GATEWAY_ID)}
+    )
+    devices.async_update_device(device.id, disabled_by=dr.DeviceEntryDisabler.USER)
+    registry = er.async_get(hass)
+    row = registry.async_get_or_create(
+        "binary_sensor",
+        DOMAIN,
+        f"{GATEWAY_ID}_dhw_charging",
+        config_entry=entry,
+        device_id=device.id,
+        disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+    )
+    await _setup(hass, entry)
+    assert registry.async_get(row.entity_id).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert hass.states.get(row.entity_id) is None
+
+
+async def test_dhw_charging_late_discovery_and_stale_batch(hass, em20_fixture):
+    _, entry, core, items = em20_fixture
+    coordinator = await _setup(hass, entry)
+    assert _binary_entity_id(hass, "dhw_charging") is None
+    old_capture = coordinator._core_sequence
+    core["ChFlowSetpointTemp:0"] = {"value": 26.0}
+    items["348"]["value"] = 28.0
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+    items["348"]["value"] = 50.0
+    await coordinator._async_refresh_hp_status(old_capture)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _binary_state(hass, "dhw_charging").state == STATE_UNAVAILABLE
+    await _refresh(hass, coordinator)
+    assert _binary_state(hass, "dhw_charging").state == "on"
 
 
 async def test_dhw_charging_estimate_follows_flow_excess(hass, em20_fixture):
     _, entry, core_items, status_items = em20_fixture
     core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
-    _enable_dhw_charging(hass)
     coordinator = await _setup(hass, entry)
     # The fixture's flow of 31 °C is 5 K above the 26 °C heating setpoint.
     assert _binary_state(hass, "dhw_charging").state == "off"
@@ -415,7 +516,6 @@ async def test_dhw_charging_estimate_follows_flow_excess(hass, em20_fixture):
 async def test_dhw_charging_requires_usable_flow_and_setpoint(hass, em20_fixture):
     _, entry, core_items, status_items = em20_fixture
     core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
-    _enable_dhw_charging(hass)
     coordinator = await _setup(hass, entry)
     assert _binary_state(hass, "dhw_charging").state == "off"
 
@@ -445,7 +545,6 @@ async def test_dhw_charging_never_pairs_new_setpoint_with_stale_flow(hass, em20_
     api, entry, core_items, status_items = em20_fixture
     core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
     status_items["348"] = {"value": 35.0, "error": False}
-    _enable_dhw_charging(hass)
     coordinator = await _setup(hass, entry)
     # 35 °C over a 26 °C setpoint is a 9 K startup spike: below the threshold.
     assert _binary_state(hass, "dhw_charging").state == "off"
@@ -510,7 +609,6 @@ async def test_dhw_charging_recomputes_on_numerically_identical_reread(hass, em2
     _, entry, core_items, status_items = em20_fixture
     core_items["ChFlowSetpointTemp:0"] = {"value": 30.0}
     status_items["348"] = {"value": 35.0, "error": False}
-    _enable_dhw_charging(hass)
     coordinator = await _setup(hass, entry)
     # 35 °C over 30 °C is 5 K of excess: space heating, estimate off.
     assert _binary_state(hass, "dhw_charging").state == "off"
@@ -526,7 +624,6 @@ async def test_dhw_charging_unavailable_while_batch_inputs_missing(hass, em20_fi
     api, entry, core_items, status_items = em20_fixture
     core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
     status_items["348"] = {"value": 52.0, "error": False}
-    _enable_dhw_charging(hass)
     coordinator = await _setup(hass, entry)
     assert _binary_state(hass, "dhw_charging").state == "on"
 
@@ -552,7 +649,6 @@ async def test_dhw_charging_holds_last_pairing_across_cancelled_batch(hass, em20
     api, entry, core_items, status_items = em20_fixture
     core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
     status_items["348"] = {"value": 31.0, "error": False}
-    _enable_dhw_charging(hass)
     coordinator = await _setup(hass, entry)
     assert _binary_state(hass, "dhw_charging").state == "off"
 
@@ -582,14 +678,9 @@ async def test_dhw_charging_holds_last_pairing_across_cancelled_batch(hass, em20
         await hass.async_block_till_done(wait_background_tasks=True)
 
 
-async def test_dhw_charging_needs_em20_and_inputs(hass, galevo_fixture, em20_fixture):
-    api, entry, core_items = galevo_fixture
+async def test_dhw_charging_needs_em20_even_with_setpoint(hass, galevo_fixture):
+    _, entry, core_items = galevo_fixture
+    core_items["ChFlowSetpointTemp:0"] = {"value": 26.0}
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert _binary_entity_id(hass, "dhw_charging") is None
-    await hass.config_entries.async_unload(entry.entry_id)
-
-    _, entry, core_items, _ = em20_fixture
-    # EM20 is present, but the heating flow setpoint is not.
-    await _setup(hass, entry)
     assert _binary_entity_id(hass, "dhw_charging") is None

@@ -1,4 +1,4 @@
-"""Native domestic-hot-water entity for ELCO Aerotop."""
+"""Native domestic-hot-water entity for ELCO Heat Pumps."""
 
 from __future__ import annotations
 

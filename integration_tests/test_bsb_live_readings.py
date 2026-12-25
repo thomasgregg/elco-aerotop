@@ -101,7 +101,7 @@ async def test_unsupported_gateways_skip_routine_batch(hass, monkeypatch, heat_p
     assert len(calls) == int(heat_pump)
     assert all(entity_id(hass, key) is None for key in BSB_LIVE_POINTS)
     if heat_pump:
-        coordinator._polls_until_slow_discovery = 0
+        coordinator._hourly_due = 0
         api.async_get_bsb_points.return_value = {"334296": {"valueAsNumber": 1}}
         await coordinator.async_refresh()
         await hass.async_block_till_done(wait_background_tasks=True)

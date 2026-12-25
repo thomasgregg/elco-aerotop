@@ -287,7 +287,8 @@ def _coordinator(api: FakeApi | None = None) -> ElcoDataUpdateCoordinator:
     )
     coordinator._features = {}
     coordinator._zone_numbers = [1]
-    coordinator._polls_until_slow_discovery = 1
+    coordinator._hourly_due = coordinator._daily_due = float("inf")
+    coordinator._initial_discovery_complete = True
     coordinator.data = _data()
     return coordinator
 
@@ -828,6 +829,7 @@ async def test_optional_discovery_aborts_on_connection_failure() -> None:
     ],
 )
 async def test_optional_backoff_recovers_without_affecting_other_reads(error, reason, caplog):
+    caplog.set_level("DEBUG", logger="custom_components.elco_aerotop.coordinator")
     coordinator = _coordinator()
     request = AsyncMock(side_effect=[error, error, {"ok": True}])
     status = {}
@@ -843,6 +845,7 @@ async def test_optional_backoff_recovers_without_affecting_other_reads(error, re
     assert await probe("automated_monitoring", request, status) == {"ok": True}
     assert "automated_monitoring" not in coordinator._probe_failures
     assert "private" not in caplog.text
+    assert "Optional Remocon probe" not in caplog.text
 
 
 @pytest.mark.parametrize("name", ["automated_monitoring", "bsb_boiler_data"])
@@ -1018,13 +1021,13 @@ async def test_optional_rate_limit_stops_discovery_until_retry_after() -> None:
 async def test_write_refresh_does_not_launch_slow_discovery() -> None:
     coordinator = _coordinator()
     coordinator._initial_discovery_complete = True
-    coordinator._polls_until_slow_discovery = 0
+    coordinator._hourly_due = 0
     coordinator.start_deferred_discovery = AsyncMock()
 
     await coordinator._async_refresh_after_write()
 
     assert coordinator._write_refresh_task is None
-    assert coordinator._polls_until_slow_discovery == 0
+    assert coordinator._hourly_due == 0
     coordinator.start_deferred_discovery.assert_not_called()
 
 

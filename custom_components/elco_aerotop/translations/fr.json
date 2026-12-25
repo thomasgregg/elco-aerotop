@@ -1,5 +1,5 @@
 {
-  "title": "ELCO Aerotop",
+  "title": "ELCO Heat Pumps",
   "common": {
     "holiday": "Vacances chauffage",
     "holiday_reduced": "Vacances chauffage (réduit)",
@@ -63,7 +63,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Options d’ELCO Aerotop",
+        "title": "Options d’ELCO Heat Pumps",
         "data": {
           "scan_interval": "Intervalle d’interrogation en secondes",
           "tank_charging": "Estimer la charge ECS à partir des températures du ballon et du départ (expérimental)",
@@ -129,6 +129,14 @@
       "zone_reduced_temperature": { "name": "Zone {zone} – Température réduite" }
     },
     "select": {
+      "tank_charge_mode": {
+        "name": "Mode de charge du ballon",
+        "state": {
+          "standard": "Standard",
+          "heat_pump_only": "Pompe à chaleur seule",
+          "fast": "Rapide"
+        }
+      },
       "dhw_mode": { "name": "Mode eau chaude sanitaire" },
       "plant_mode": { "name": "Mode de l’installation" },
       "zone_holiday_operating_level": { "name": "Zone {zone} – Régime pendant les vacances" },
@@ -244,6 +252,14 @@
       "owner_mobile_phone": { "name": "Téléphone mobile du propriétaire" },
       "owner_phone": { "name": "Téléphone du propriétaire" },
       "plant_location": { "name": "Emplacement de l’installation" },
+      "tank_charge_mode": {
+        "name": "Mode de charge du ballon",
+        "state": {
+          "standard": "Standard",
+          "heat_pump_only": "Pompe à chaleur seule",
+          "fast": "Rapide"
+        }
+      },
       "plant_mode_status": { "name": "État du mode de l’installation" },
       "plant_name": { "name": "Nom de l’installation" },
       "plant_owner": { "name": "Propriétaire de l’installation" },

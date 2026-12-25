@@ -1,4 +1,4 @@
-"""Read-only BSB holiday calendars for ELCO Aerotop."""
+"""Read-only BSB holiday calendars for ELCO Heat Pumps."""
 
 from __future__ import annotations
 

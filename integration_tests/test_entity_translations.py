@@ -10,6 +10,7 @@ from homeassistant.helpers.translation import async_get_translations
 from test_galevo_beta import galevo_fixture as galevo_fixture
 from test_lifecycle import DOMAIN, FIXTURE, GATEWAY_ID, existing_entry, fake_gateway, make_entry
 
+from custom_components.elco_aerotop.const import GALEVO_HYBRID_DHW_MENU, GALEVO_WRITABLE_MENU_IDS
 from custom_components.elco_aerotop.galevo import EM20_MODE_STATES
 
 COMPONENT = Path(__file__).parents[1] / "custom_components" / DOMAIN
@@ -41,6 +42,11 @@ def test_translation_catalogs_cover_setup_options_and_entity_names(file):
     assert set(catalog["entity"]["sensor"]["heat_pump_mode"]["state"]) == set(
         EM20_MODE_STATES.values()
     )
+    for parameter, (key, states) in GALEVO_HYBRID_DHW_MENU.items():
+        sensor = catalog["entity"]["sensor"][key]
+        assert set(sensor["state"]) == set(states.values())
+        if parameter in GALEVO_WRITABLE_MENU_IDS:
+            assert catalog["entity"]["select"][key] == sensor
     originals = dict(_messages(english))
     translations = dict(_messages(catalog))
     assert translations.keys() == originals.keys()
@@ -51,7 +57,9 @@ def test_translation_catalogs_cover_setup_options_and_entity_names(file):
             re.findall(r"\{[^{}]+\}", translated)
         ), path
         if path[0] == "entity":
-            assert path[-1] == "name" or (path[1] == "sensor" and path[-2] == "state"), path
+            assert path[-1] == "name" or (
+                path[1] in {"sensor", "select"} and path[-2] == "state"
+            ), path
 
 
 @pytest.mark.parametrize(

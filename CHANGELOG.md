@@ -1,6 +1,49 @@
 # Changelog
 
-All notable changes to ELCO Aerotop for Home Assistant are documented here.
+All notable changes to ELCO Heat Pumps for Home Assistant are documented here.
+
+## 0.5.18
+
+- **ELCO Heat Pumps** supports AEROTOP, AQUATOP and hybrid systems through compatible BSB and Galevo gateways. Find the integration in the Marketplace and add the **ELCO Heat Pump** dashboard card.
+- View **Tank charge mode** on supported Galevo hybrids and choose Standard, Heat pump only or Fast when the gateway allows changes. Fast affects how the next demand is met. It stays selected until changed. Thanks to the [field tester for #52](https://github.com/thomasgregg/elco-aerotop/issues/52#issuecomment-8068806743) for verifying both the portal and Home Assistant.
+- Show **Charging (estimated)** automatically on Galevo EM20 systems with matching flow and setpoint readings. Manual sensor settings are respected.
+- Refresh confirmed BSB measurements at the configured interval. Hourly and daily readings follow independent schedules per gateway. **Refresh** checks supported settings without forcing annual reports.
+- Keep command timings out of debug logs. Tank charge mode diagnostics explain blocked controls without exporting raw flags or value types.
+- Find setup, polling options and refresh timing together in the [README](README.md#options-and-data-updates), with [six guides](README.md#documentation) for more detail.
+
+## 0.5.18b7
+
+- Restore the [Tank charge mode dropdown](docs/discovery.md#hybrid-tank-charge-mode) on writable Galevo hybrids that return numeric codes such as `0.0`. The shared PlantMenu decoder accepts whole-number floats for offered modes and preserves the original type in diagnostics. Thanks to the [reporter on #52](https://github.com/thomasgregg/elco-aerotop/issues/52#issuecomment-8068409067) for isolating the format.
+
+## 0.5.18b6
+
+- Explain why a [Tank charge mode](docs/discovery.md#hybrid-tank-charge-mode) sensor can appear without a dropdown. Diagnostics include the value type, sanitized permission flags and all failed write checks from the cached PlantMenu reading. Write permissions and polling are unchanged.
+
+## 0.5.18b5
+
+- Add a [Tank charge mode dropdown](docs/discovery.md#hybrid-tank-charge-mode) on Galevo hybrids that permit changes to 6.9.3. The existing sensor keeps its ID and shares the same polling schedule.
+- Check the current mode, permissions and options before changing it. Verify the result with a fresh menu read. Thanks to the reporter in [#52](https://github.com/thomasgregg/elco-aerotop/issues/52) for checking both save directions in the portal.
+
+## 0.5.18b4
+
+- Use elapsed time per gateway for [hourly and daily reads](docs/discovery.md#refresh-timing). Confirmed BSB temperature groups and fallback pressure now follow the configured polling interval.
+- Read standalone controller settings, equipment details and annual records at startup and daily. Press **Refresh** to pick up external settings changes sooner without forcing annual reports.
+- Keep cached groups independent and update schedule-aware hot-water limits when the active period changes, even when the gateway returns identical readings.
+
+## 0.5.18b3
+
+- Show [Tank charge mode](docs/discovery.md#hybrid-tank-charge-mode) on supported Galevo hybrids. The read-only sensor uses the three codes confirmed in [#52](https://github.com/thomasgregg/elco-aerotop/issues/52).
+- Read the menu once during background discovery at startup and roughly hourly. Diagnostics reuse the cached result.
+- Share option handling across plant, hot-water and zone mode selects while preserving entity IDs and command paths.
+
+## 0.5.18b2
+
+- Check Plant Menu 6.9.3 directly when a Galevo hybrid user downloads diagnostics. This replaces the earlier dashboard search. The report includes small option codes and reported permissions to help verify the modes in [#52](https://github.com/thomasgregg/elco-aerotop/issues/52).
+- No new control or regular polling. The hot-water schedule, boost and charging estimates are unchanged.
+
+## 0.5.18b1
+
+- Add an on-demand, read-only [tank charge mode check](docs/discovery.md#hybrid-tank-charge-mode) for Galevo hybrids. Regular polling, controls and EM20 charging estimates are unchanged.
 
 ## 0.5.17
 

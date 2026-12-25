@@ -1,7 +1,7 @@
 [project]
 name = "elco-aerotop"
-version = "0.5.17"
-description = "Home Assistant integration for ELCO Aerotop heat pumps via Remocon.net"
+version = "0.5.18"
+description = "Monitor and control ELCO AEROTOP, AQUATOP and hybrid heat pumps via Remocon NET"
 requires-python = ">=3.12"
 dependencies = [
     "aiohttp>=3.9",

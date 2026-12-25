@@ -51,10 +51,12 @@ from .const import (
     GALEVO_GLOBAL_DATA_ITEM_IDS,
     GALEVO_HOLIDAY_PATH,
     GALEVO_HOME_DATA_PATH,
+    GALEVO_HYBRID_DHW_MENU,
     GALEVO_PLANT_MODE_PATH,
     GALEVO_PLANT_MODE_WRITE_ENABLED,
     GALEVO_SYSTEM_STATE_PATH,
     GALEVO_TIME_PROG_PATH,
+    GALEVO_WRITABLE_MENU_IDS,
     GALEVO_WRITES_ENABLED,
     GALEVO_ZONE_DATA_ITEM_IDS,
     GALEVO_ZONE_MODE_PATH,
@@ -87,6 +89,7 @@ from .models import (
     BsbHoliday,
     ElcoData,
     NumericVariable,
+    PlantMenuMode,
     PlantState,
     ZoneState,
     bsb_point_available,
@@ -682,6 +685,53 @@ class ElcoApiClient:
             ),
         )
         return payload.get("data", payload) if isinstance(payload, dict) else payload
+
+    async def async_get_galevo_plant_menu(
+        self, parameter_ids: tuple[str, ...]
+    ) -> dict[str, dict[str, Any]]:
+        """Request only known user-menu leaves and isolate them from dataItems."""
+        if self.system_type != SYSTEM_TYPE_GALEVO or not self.gateway_id or not parameter_ids:
+            return {}
+        ids = tuple(dict.fromkeys(parameter_ids))
+        if not set(ids) <= GALEVO_HYBRID_DHW_MENU.keys():
+            raise ValueError("Unsupported plant menu parameter")
+        payload = await self._request_payload(
+            "GET",
+            f"/R2/PlantMenu/Refresh?id={self.gateway_id}&paramIds={','.join(ids)}",
+            retry_auth=False,
+            invalidate_auth=False,
+        )
+        rows = payload.get("data") if isinstance(payload, dict) else payload
+        if not isinstance(rows, list):
+            raise ElcoResponseError("Unexpected plant menu response")
+        result = {}
+        for row in rows:
+            if not isinstance(row, dict) or (key := row.get("id")) not in ids:
+                continue
+            if key in result:
+                raise ElcoResponseError("Ambiguous plant menu response")
+            result[key] = row
+        return result
+
+    async def async_set_galevo_plant_menu(
+        self, parameter: str, current: PlantMenuMode, value: int
+    ) -> None:
+        """Submit one reviewed R2 dropdown once. The coordinator verifies the result."""
+        self._require_galevo_writes()
+        if (
+            self.system_type != SYSTEM_TYPE_GALEVO
+            or not self.gateway_id
+            or parameter not in GALEVO_WRITABLE_MENU_IDS
+            or value not in GALEVO_HYBRID_DHW_MENU[parameter][1]
+        ):
+            raise ValueError("Unsupported plant menu write")
+        current.validate_change(value)
+        await self._request_payload(
+            "POST",
+            f"/R2/PlantMenu/Submit/{self.gateway_id}?userActivity=SaveOtherSettings",
+            body=[{"id": parameter, "value": str(value), "prevValue": current.raw_value}],
+            retry_auth=False,
+        )
 
     async def async_get_galevo_home_items(
         self,

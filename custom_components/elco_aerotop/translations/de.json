@@ -1,5 +1,5 @@
 {
-  "title": "ELCO Aerotop",
+  "title": "ELCO Heat Pumps",
   "common": {
     "holiday": "Heizferien",
     "holiday_reduced": "Heizferien (Reduziert)",
@@ -63,7 +63,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Optionen für ELCO Aerotop",
+        "title": "Optionen für ELCO Heat Pumps",
         "data": {
           "scan_interval": "Abfrageintervall in Sekunden",
           "tank_charging": "Warmwasserladung anhand von Speichertemperatur und Vorlauf schätzen (experimentell)",
@@ -129,6 +129,14 @@
       "zone_reduced_temperature": { "name": "Zone {zone} – Reduzierte Temperatur" }
     },
     "select": {
+      "tank_charge_mode": {
+        "name": "Speicherlademodus",
+        "state": {
+          "standard": "Standard",
+          "heat_pump_only": "Nur Wärmepumpe",
+          "fast": "Schnell"
+        }
+      },
       "dhw_mode": { "name": "Warmwasser-Betriebsart" },
       "plant_mode": { "name": "Anlagenbetriebsart" },
       "zone_holiday_operating_level": { "name": "Zone {zone} – Betriebsniveau im Ferienbetrieb" },
@@ -244,6 +252,14 @@
       "owner_mobile_phone": { "name": "Mobilnummer des Anlagenbetreibers" },
       "owner_phone": { "name": "Telefonnummer des Anlagenbetreibers" },
       "plant_location": { "name": "Anlagenstandort" },
+      "tank_charge_mode": {
+        "name": "Speicherlademodus",
+        "state": {
+          "standard": "Standard",
+          "heat_pump_only": "Nur Wärmepumpe",
+          "fast": "Schnell"
+        }
+      },
       "plant_mode_status": { "name": "Status der Anlagenbetriebsart" },
       "plant_name": { "name": "Anlagenname" },
       "plant_owner": { "name": "Anlagenbetreiber" },

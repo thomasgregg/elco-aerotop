@@ -5,6 +5,7 @@ from dataclasses import replace
 from unittest.mock import Mock
 
 import pytest
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from test_galevo_beta import galevo_fixture as galevo_fixture
 from test_lifecycle import DOMAIN, GATEWAY_ID, fake_gateway, make_entry
@@ -34,7 +35,7 @@ async def setup(hass, entry):
 
 
 async def refresh(hass, coordinator):
-    coordinator._polls_until_slow_discovery = 0
+    coordinator._hourly_due = coordinator._daily_due = 0
     await coordinator.async_refresh()
     await hass.async_block_till_done(wait_background_tasks=True)
 
@@ -225,7 +226,8 @@ async def test_galevo_empty_inventory_and_short_series(hass, galevo_fixture):
     api.async_get_bsb_points.assert_not_awaited()
 
 
-async def test_new_bsb_zone_is_verified_and_added_once(hass, monkeypatch):
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_new_bsb_zone_is_verified_and_added_once(hass, monkeypatch, legacy):
     api, _ = fake_gateway(monkeypatch)
     original = api.async_get_data.side_effect
 
@@ -237,6 +239,12 @@ async def test_new_bsb_zone_is_verified_and_added_once(hass, monkeypatch):
 
     api.async_get_data.side_effect = read
     entry = make_entry(hass)
+    if legacy:
+        dr.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={(DOMAIN, GATEWAY_ID)},
+            name=f"ELCO Aerotop {GATEWAY_ID}",
+        )
     coordinator = await setup(hass, entry)
     api.async_get_features.return_value = {"zones": [{"num": 1}, {"num": "2"}]}
     coordinator._inventory_due = 1
@@ -245,6 +253,9 @@ async def test_new_bsb_zone_is_verified_and_added_once(hass, monkeypatch):
     await refresh(hass, coordinator)
     thermostat = row(hass, "zone_2_thermostat", "climate")
     assert thermostat
+    prefix = "elco_aerotop" if legacy else "elco_heat_pump"
+    assert thermostat.entity_id == f"climate.{prefix}_{GATEWAY_ID.lower()}_zone_2_thermostat"
+    assert thermostat.device_id == row(hass, "zone_1_thermostat", "climate").device_id
     await refresh(hass, coordinator)
     assert row(hass, "zone_2_thermostat", "climate").id == thermostat.id
     assert api.async_read_features.await_count == 1
@@ -317,7 +328,7 @@ async def test_unload_during_inventory_cancels_pending_read(hass, monkeypatch):
 
     api.async_read_features.side_effect = blocked
     coordinator._inventory_due = 1
-    coordinator._polls_until_slow_discovery = 0
+    coordinator._hourly_due = 0
     await coordinator.async_refresh()
     async with asyncio.timeout(3):
         await started.wait()

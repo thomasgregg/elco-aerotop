@@ -25,7 +25,7 @@ from custom_components.elco_aerotop.control_mapping import (
     zone_mode_for_hvac,
 )
 from custom_components.elco_aerotop.galevo import next_time_program_transition, time_program_level
-from custom_components.elco_aerotop.models import PlantState, ZoneState
+from custom_components.elco_aerotop.models import PlantState, ZoneState, plant_menu_select
 
 
 def _client(*responses, family=3):
@@ -690,3 +690,101 @@ async def test_program_7_wire_response_decodes_into_correct_levels():
     method, url, _ = session.calls[-1]
     assert method == "GET"
     assert "/remote/timeProgs/SYNTHETIC_GW/7" in url
+
+
+async def test_plant_menu_requests_only_known_leaves_without_writing():
+    item = {"id": "U6_9_3", "value": 0}
+    other = {"id": "U6_9_2", "value": 2}
+    client, session = _client(FakeResponse(json_data={"data": [other, item]}))
+    assert await client.async_get_galevo_plant_menu(()) == {}
+    with pytest.raises(ValueError, match="Unsupported"):
+        await client.async_get_galevo_plant_menu(("U6_9_3", "U6_9_2"))
+    result = await client.async_get_galevo_plant_menu(("U6_9_3", "U6_9_3"))
+    assert result == {"U6_9_3": item}
+    [(method, url, kwargs)] = session.calls
+    assert method == "GET"
+    assert url.endswith("/R2/PlantMenu/Refresh?id=SYNTHETIC_GW&paramIds=U6_9_3")
+    assert kwargs["json"] is None
+    assert not client.last_system_items
+
+
+async def test_hybrid_menu_rejects_missing_ambiguous_or_malformed_responses():
+    item = {"id": "U6_9_3", "value": 0}
+    client, session = _client(
+        FakeResponse(json_data={"data": [None, {"id": "U6_9_30", "value": 2}]}),
+        FakeResponse(json_data={"data": [item, item]}),
+        FakeResponse(json_data={"data": {}}),
+        FakeResponse(status=403),
+    )
+    assert await client.async_get_galevo_plant_menu(("U6_9_3",)) == {}
+    with pytest.raises(ElcoResponseError, match="Ambiguous"):
+        await client.async_get_galevo_plant_menu(("U6_9_3",))
+    with pytest.raises(ElcoResponseError, match="Unexpected"):
+        await client.async_get_galevo_plant_menu(("U6_9_3",))
+    with pytest.raises(ElcoAuthenticationError):
+        await client.async_get_galevo_plant_menu(("U6_9_3",))
+    assert client._authenticated
+    assert len(session.calls) == 4
+    bsb, session = _client(family=5)
+    assert await bsb.async_get_galevo_plant_menu(("U6_9_3",)) == {}
+    assert not session.calls
+
+
+def _menu_mode(previous, **fields):
+    item = {"value": previous, "readOnly": False, "options": [0, 1, 2], **fields}
+    mode = plant_menu_select(item, {0: "standard", 1: "heat_pump_only", 2: "fast"})
+    assert mode is not None
+    return mode
+
+
+@pytest.mark.parametrize(
+    ("previous", "target", "wire_previous"),
+    [("0", 2, "0"), (2, 0, 2), (0, 1, 0), (0.0, 2, 0), (2.0, 1, 2), (1.0, 0, 1)],
+)
+async def test_plant_menu_submit_preserves_wire_types(previous, target, wire_previous):
+    client, session = _client(FakeResponse(json_data={"success": True}))
+    await client.async_set_galevo_plant_menu("U6_9_3", _menu_mode(previous), target)
+    [(method, url, kwargs)] = session.calls
+    assert method == "POST"
+    assert url.endswith("/R2/PlantMenu/Submit/SYNTHETIC_GW?userActivity=SaveOtherSettings")
+    assert kwargs["json"] == [{"id": "U6_9_3", "value": str(target), "prevValue": wire_previous}]
+    assert type(kwargs["json"][0]["prevValue"]) is type(wire_previous)
+
+
+async def test_plant_menu_rejects_unreviewed_or_disallowed_changes(monkeypatch):
+    client, session = _client()
+    for current, value in (
+        (_menu_mode("0", readOnly=True), 2),
+        (_menu_mode(0.0, readOnly=True), 2),
+        (_menu_mode(0.0, readOnly=None), 2),
+        (_menu_mode(0, ro=True), 2),
+        (_menu_mode(0, isReadOnly=True), 2),
+        (_menu_mode(0, writable=False), 2),
+        (_menu_mode(0, editable=False), 2),
+        (_menu_mode(0, readOnly=None), 2),
+        (_menu_mode(0, readOnly=0), 2),
+        (_menu_mode("0.0"), 2),
+        (_menu_mode(0, options=[0, 1]), 2),
+        (_menu_mode(0), True),
+        (_menu_mode(0), 1.0),
+        (_menu_mode(0), 3),
+    ):
+        with pytest.raises(ValueError):
+            await client.async_set_galevo_plant_menu("U6_9_3", current, value)
+    with pytest.raises(ValueError):
+        await client.async_set_galevo_plant_menu("U6_9_0", _menu_mode(0), 2)
+    bsb, bsb_session = _client(family=5)
+    with pytest.raises(ValueError):
+        await bsb.async_set_galevo_plant_menu("U6_9_3", _menu_mode(0), 2)
+    monkeypatch.setattr(api_module, "GALEVO_WRITES_ENABLED", False)
+    with pytest.raises(ValueError):
+        await client.async_set_galevo_plant_menu("U6_9_3", _menu_mode(0), 2)
+    assert not session.calls and not bsb_session.calls
+
+
+async def test_plant_menu_submit_does_not_replay_rejected_write():
+    client, session = _client(FakeResponse(status=403))
+    with pytest.raises(ElcoAuthenticationError):
+        await client.async_set_galevo_plant_menu("U6_9_3", _menu_mode(0), 2)
+    assert len(session.calls) == 1
+    assert not client._authenticated
