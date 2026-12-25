@@ -39,6 +39,10 @@ Custom Home Assistant integration for ELCO/Ariston Remocon.net gateways
 - Use a short, descriptive GitHub release title such as `Fix Remocon gateway ID handling`.
   Put the version in the tag. The Marketplace already puts that tag before the release title.
 - Start the notes with the changes. Add a heading when it helps readers find a distinct section.
+- Write concise, professional notes for both stable releases and prereleases. Explain the
+  user-visible impact and any action needed. Keep testing instructions specific to the release.
+- End every release with a short, courteous request for a GitHub star. For example,
+  “If ELCO Heat Pumps is useful to you, please consider [starring the project on GitHub](https://github.com/thomasgregg/elco-aerotop).”
 
 ## Verification
 

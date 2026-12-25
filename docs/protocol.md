@@ -69,6 +69,12 @@ settings without using cached values. It checks permissions, allowed options, li
 and related setpoints against that response. For example, changing a scheduled comfort
 temperature preserves the companion reduced or economy value.
 
+An explicit invalid or unavailable flag on either required zone temperature blocks the pair
+even if another source still supplies a number. The integration rejects malformed controller
+codes and ignores fractional or boolean zone IDs. Repeated data items with the same ID and
+zone are unavailable for that response. A scheduled edit stops if a single plan assigns
+different levels to the same minute. Identical slices are combined.
+
 | Control | What the integration checks |
 |---|---|
 | Zone target or mode | The selected zone, season, allowed modes and paired targets. Zone 1 on BSB uses line 700 for mode changes. |

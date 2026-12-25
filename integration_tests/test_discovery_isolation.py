@@ -400,7 +400,7 @@ async def test_holiday_needs_a_known_writable_state(hass, monkeypatch, item):
     api.async_reset_galevo_holiday.assert_not_awaited()
 
 
-@pytest.mark.parametrize("family", [3, 99])
+@pytest.mark.parametrize("family", [3, 99, "bad", 3.5, None])
 async def test_controller_replacement_requires_new_evidence(hass, monkeypatch, family):
     api, _ = fake_gateway(monkeypatch)
     api.async_get_automated_monitoring.return_value = {"predictiveMaintenances": []}

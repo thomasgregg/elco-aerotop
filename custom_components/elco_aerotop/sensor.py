@@ -286,6 +286,11 @@ class ElcoLastSuccessfulUpdateSensor(ElcoAerotopEntity, SensorEntity):
         super().__init__(coordinator, "last_successful_update")
 
     @property
+    def extra_state_attributes(self) -> dict[str, int]:
+        """Expose the configured cadence independently of short recovery retries."""
+        return {"poll_interval_seconds": self.coordinator.poll_interval_seconds}
+
+    @property
     def native_value(self) -> datetime | None:
         """Return the latest successful capture time."""
         return self.coordinator.last_successful_update

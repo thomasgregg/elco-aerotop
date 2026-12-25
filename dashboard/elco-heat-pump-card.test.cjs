@@ -662,6 +662,51 @@ function priorityFixture(){
   return {now,rows,hass,add,read};
 }
 
+test("a stored Galevo comfort fallback never acquires the Reduced label",async()=>{
+  const {hass,add,rows}=priorityFixture(),card=makeCard();
+  const field=card.fields.roomTarget={...mockVisibilityElement({}),setAttribute(){},hasAttribute:()=>false};
+  add("climate.home","zone_1_thermostat","heat");
+  hass.entities=Object.fromEntries(rows.map(row=>[row.entity_id,row]));
+  hass.states["climate.home"]=state("heat",{temperature:22,temperature_unit:"°C",preset_mode:"eco",elco_target_source:"comfort"});
+  card.setConfig({device_id:"example"});
+  card.hass=hass;
+  await card._record.promise;
+  assert.match(field.textContent,/^Comfort 22\.0/);
+  add("sensor.desired","zone_1_desired_temperature","17");
+  hass.states["sensor.desired"]=state("17",{unit_of_measurement:"°C"});
+  hass.entities=Object.fromEntries(rows.map(row=>[row.entity_id,row]));
+  card.hass=hass;
+  await card._record.promise;
+  assert.match(field.textContent,/17\.0.*Reduced$/);
+});
+
+test("estimated routes respect controller errors and the age of the last poll",()=>{
+  for(const [heat,tank,route] of [["off","on","tank"],["on","off","heat"]]){
+    const {hass,read,now,rows}=priorityFixture();
+    hass.states["binary_sensor.zone"]=state(heat);
+    hass.states["binary_sensor.tank"]=state(tank);
+    assert.equal(read().route,route);
+    hass.states["binary_sensor.fault"]=state("on");
+    assert.equal(read().route,"none");
+    assert.equal(read().running,true);
+    hass.states["binary_sensor.fault"]=state("off");
+    assert.equal(read({},now+150*60000+1).route,"none");
+    hass.states["sensor.last"]=state(new Date(now).toISOString(),{poll_interval_seconds:300});
+    assert.equal(read({},now+5*60000).route,route);
+    assert.equal(read({},now+15*60000).route,"none");
+    hass.states["sensor.last"]=state(new Date(now+3600000).toISOString());
+    assert.equal(read().route,"none");
+    assert.equal(read({entities:{freshness:"sensor.last"}}).stop,"stale");
+    for(const bad of [state("unavailable"),state(new Date(now).toISOString(),{restored:true})]){
+      hass.states["sensor.last"]=bad;
+      assert.equal(read().route,"none");
+    }
+    rows.find(row=>row.entity_id==="binary_sensor.tank").unique_id="TEST_dhw_output_active";
+    hass.states["binary_sensor.fault"]=state("on");
+    assert.equal(read().route,route);
+  }
+});
+
 test("estimated charging needs a known heating mode for every route, even with priority off",()=>{
   for(const [heat,tank,expected] of [["on","off","heat"],["off","on","tank"],["on","on","tank"]]){
     const {hass,rows,read}=priorityFixture();
@@ -943,14 +988,15 @@ test("priority editor appears only on a capable device and clears when switching
   assert.equal(visible(),false);
 });
 
-test("priority arrow expires without another HA event, even when the header is hidden",async()=>{
+for(const priority of [false,true])test("estimated arrow expires without another HA event, priority="+priority,async()=>{
   const {hass,now}=priorityFixture();
+  if(!priority)hass.states["binary_sensor.zone"]=state("off");
   const card=makeCard();
   let callback,delay;
   env.setTimeout=(fn,ms)=>{callback=fn;delay=ms;return 0};
   env.Date=class extends Date {static now(){return now}};
   try{
-    card.setConfig({device_id:"example",dhw_priority:true,show_updated:false});
+    card.setConfig({device_id:"example",dhw_priority:priority,show_updated:false});
     card.hass=hass;
     await card._record.promise;
     assert.equal(card.board.dataset.route,"tank");

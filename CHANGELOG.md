@@ -2,6 +2,13 @@
 
 All notable changes to ELCO Heat Pumps for Home Assistant are documented here.
 
+## 0.5.19b2
+
+- Block temperature changes when a required reading is invalid. Reject malformed controller codes, ambiguous data items and conflicting hot-water schedule entries.
+- Show the stored **Comfort** temperature when the Galevo thermostat is the only room target source. Hide inferred EM20 flow arrows during controller errors and when the latest poll is too old.
+- Clear previous EM20 operating readings after a full command readback. The next regular poll restores them without an additional gateway request.
+- Keep manual settings refreshes requested during daily discovery. Reuse validated weekly schedules and treat unexpected numeric activity flags as unknown.
+
 ## 0.5.19b1
 
 - See **Standard**, **Heat pump only** or **Fast** under **Hot water** on supported Galevo hybrids without a Q3 or estimated charging source. Tap the mode to open the native selector when changes are available. The heading still opens the water heater.

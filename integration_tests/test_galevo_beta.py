@@ -1441,6 +1441,7 @@ async def test_galevo_thermostat_and_zone_mode_follow_selected_plant_mode(
     thermostat = registry.async_get_entity_id("climate", DOMAIN, f"{GATEWAY_ID}_zone_1_thermostat")
     select = registry.async_get_entity_id("select", DOMAIN, f"{GATEWAY_ID}_zone_1_mode")
     hvac_mode = "cool" if cooling else "heat"
+    assert hass.states.get(thermostat).attributes["elco_target_source"] == "comfort"
     assert hvac_mode in hass.states.get(thermostat).attributes["hvac_modes"]
     assert hass.states.get(thermostat).attributes["hvac_action"] == "idle"
     await hass.services.async_call(
@@ -1980,6 +1981,18 @@ async def test_schedule_aware_edit_in_economy_window_writes_reduced(hass, galevo
     assert items["DhwTimeProgComfortTemp:0"]["value"] == 53
     assert items["DhwTimeProgEconomyTemp:0"]["value"] == 42
     assert hass.states.get(heater).attributes["temperature"] == 42
+
+
+@pytest.mark.freeze_time("2026-12-07T11:00:00Z", real_asyncio=True)
+async def test_conflicting_schedule_at_preflight_blocks_native_edit(hass, galevo_fixture):
+    api, entry, _, _ = await _setup_schedule_aware_heater(hass, galevo_fixture)
+    slices = [{"from": 0, "temp": 0}, {"from": 0, "temp": 1}]
+    api.async_get_galevo_time_prog.side_effect = lambda _: {
+        "Dhw": {"defaultTemp": 0, "plans": [{"days": [1], "slices": slices}]}
+    }
+    with pytest.raises(HomeAssistantError, match="cannot be edited"):
+        await entry.runtime_data.async_set_dhw(comfort=52, native_target=True)
+    api.async_set_galevo_dhw_settings.assert_not_awaited()
 
 
 @pytest.mark.freeze_time("2026-12-07T11:00:00Z", real_asyncio=True)

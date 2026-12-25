@@ -826,12 +826,14 @@ const BSB_STATUS = new Map([
   [209, "cooling"], [210, "cooling"],
 ]);
 
-function priorityDeadline(hass, sources, config, now) {
-  if (config.dhw_priority!==true || !sources.q3?.priorityEligible) return null;
-  const value=sample(hass,sources.updated)?.value;
+function estimateDeadline(hass, sources, config, now) {
+  const updated=sample(hass,sources.updated);
+  const value=updated?.value;
   if(typeof value!=="string" || !/^\d{4}-\d{2}-\d{2}T/.test(value))return null;
   const stamp=Date.parse(value);
-  const minutes=Math.min(config.stale_minutes ?? 150,150);
+  const interval=updated.entity.attributes?.poll_interval_seconds;
+  const automatic=Number.isFinite(interval) && interval>0 ? interval*2.5/60 : 150;
+  const minutes=Math.min(config.stale_minutes ?? 150,automatic,150);
   if (!Number.isFinite(stamp) || stamp>now || !(minutes>0)) return null;
   return stamp+minutes*60000;
 }
@@ -857,25 +859,32 @@ function operation(hass, sources, config, now) {
   const stamp=sample(hass,sources.freshness);
   const limit=config.stale_minutes ?? 150;
   const sampleTime=stamp ? Date.parse(stamp.value) : NaN;
-  const stale=!!sources.freshness && (!Number.isFinite(sampleTime) || now-sampleTime>limit*60000);
+  const stale=!!sources.freshness && (!Number.isFinite(sampleTime) || sampleTime>now+60000 ||
+    now-sampleTime>limit*60000);
   const offline=flag(hass,sources.online)===false || hass.connection?.connected===false;
   const stop=offline?"offline":stale?"stale":"";
   // A new/opaque controller status must never be treated as a verified hydraulic route.
   const safeController=(!sources.controller || directOn || directIdle) &&
     (sources.mode ? ["heating","booster_heating","rating_heating_mode","cascade_heating"].includes(mode)
       : !usesChargingEstimate(hass,sources.q3));
+  // Only inferred routes use the EM20 freshness and bus-error checks. A bus
+  // error alone cannot tell us whether the compressor or a physical output is on.
+  const inferred=usesChargingEstimate(hass,sources.q3);
+  const deadline=inferred && sources.updated ? estimateDeadline(hass,sources,config,now) : null;
+  const trustworthy=!inferred || (flag(hass,sources.controllerError)!==true &&
+    (!sources.updated || (deadline!==null && now<=deadline)));
   let route="none";
-  if (!stop && !special && safeController && running===true && config.show_route!==false) {
+  if (!stop && !special && safeController && trustworthy && running===true && config.show_route!==false) {
     if (heat===true && q3===false && config.layout!=="justTank") route="heat";
     if (q3===true && config.layout!=="justHeat") {
-      const deadline=priorityDeadline(hass,sources,config,now);
-      const priority=heat===true && deadline!==null && now<=deadline &&
+      const priority=heat===true && config.dhw_priority===true && sources.q3?.priorityEligible &&
+        deadline!==null && now<=deadline &&
         (!sources.controllerError || flag(hass,sources.controllerError)===false) &&
         (!sources.cool || cool===false) && (!sources.online || flag(hass,sources.online)===true);
       if (heat===false || priority) route="tank";
     }
   }
-  return {raw,stop,special,running,heat,request,q3,route,directOn,conflict};
+  return {raw,stop,special,running,heat,request,q3,route,directOn,conflict,deadline};
 }
 
 function resolvedPalette(choice, darkMode) {
@@ -1113,7 +1122,7 @@ class ElcoHeatPumpCard extends DeviceView {
     if(!signals.stop){
       const deadlines=[];
       if(timestamp)deadlines.push(Date.parse(timestamp.value)+(cfg.stale_minutes??150)*60000);
-      if(signals.route==="tank" && signals.heat===true)deadlines.push(priorityDeadline(hass,src,cfg,now));
+      if(signals.route!=="none" && signals.deadline!==null)deadlines.push(signals.deadline);
       const expiry=Math.min(...deadlines)-now+1;
       if(Number.isFinite(expiry) && expiry>0)this._ageTimer=setTimeout(()=>{this._snapshot=null;this.updateView()},Math.min(expiry,2147483647));
     }
@@ -1137,8 +1146,13 @@ class ElcoHeatPumpCard extends DeviceView {
       maintenanceSummary:t(maintenance.summary),
     };
     for(const role of ["wpTarget","roomTarget","hkTarget","waterTarget"])values[role]=t(role)+" "+temp(role);
-    const mode = !stop && numeric("roomTarget") !== null && roomMode(hass, src.thermostat);
-    if (mode) values.roomTarget += " · " + t(mode);
+    const storedComfort=src.roomTarget?.attr==="temperature" &&
+      sample(hass,src.roomTarget)?.entity.attributes?.elco_target_source==="comfort";
+    if(storedComfort)values.roomTarget=t("comfort")+" "+temp("roomTarget");
+    else if(!stop && numeric("roomTarget")!==null){
+      const mode=roomMode(hass,src.thermostat);
+      if(mode)values.roomTarget+=" · "+t(mode);
+    }
     this.dataset.palette=resolvedPalette(cfg.palette,hass.themes?.darkMode);
     this.toggleAttribute("data-ha-light",hass.themes?.darkMode===false);
     this.toggleAttribute("data-ha-dark",hass.themes?.darkMode===true);

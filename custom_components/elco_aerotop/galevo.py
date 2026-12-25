@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from typing import Any
 
 from .const import SYSTEM_TYPE_GALEVO
@@ -109,7 +110,7 @@ def _parse_weekly_program(schedules: dict[str, Any], program: str) -> _WeeklyPro
         raw_slices = plan.get("slices")
         if not isinstance(raw_slices, list):
             return None
-        slices: list[tuple[int, int]] = []
+        slices: dict[int, int] = {}
         for slice_ in raw_slices:
             if not isinstance(slice_, dict):
                 return None
@@ -117,22 +118,33 @@ def _parse_weekly_program(schedules: dict[str, Any], program: str) -> _WeeklyPro
             temp = level(slice_.get("temp"))
             if start is None or temp is None or not 0 <= start < _MINUTES_PER_DAY:
                 return None
-            slices.append((start, temp))
-        ordered = tuple(sorted(slices))
+            if start in slices and slices[start] != temp:
+                return None
+            slices[start] = temp
+        ordered = tuple(sorted(slices.items()))
         for number in day_numbers:
             if number not in day_plans:
                 day_plans[number] = ordered
 
+    return _compile_week(default, tuple(day_plans.get(day) for day in range(7)))
+
+
+@lru_cache(maxsize=8)
+def _compile_week(
+    default: int, days: tuple[tuple[tuple[int, int], ...] | None, ...]
+) -> _WeeklyProgram:
+    """Share only validated, immutable time slices. Never retain gateway payloads."""
     table: list[tuple[int, ...]] = []
-    for day in range(7):
-        day_slices = day_plans.get(day)
+    for day_slices in days:
         if day_slices is None:
             table.append(tuple([_UNCOVERED] * _MINUTES_PER_DAY))
             continue
         minutes: list[int] = []
-        for minute in range(_MINUTES_PER_DAY):
-            active = [temp for start, temp in day_slices if start <= minute]
-            minutes.append(active[-1] if active else default)
+        previous = default
+        for start, level in day_slices:
+            minutes.extend([previous] * (start - len(minutes)))
+            previous = level
+        minutes.extend([previous] * (_MINUTES_PER_DAY - len(minutes)))
         table.append(tuple(minutes))
     return _WeeklyProgram(tuple(table))
 
