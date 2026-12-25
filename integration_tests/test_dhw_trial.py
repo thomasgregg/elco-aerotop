@@ -11,7 +11,6 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 from test_em20_status import (
     _binary_state,
-    _enable_dhw_charging,
     _refresh,
     _setup,
 )
@@ -63,7 +62,6 @@ async def _trial(hass, fixture, tank, flow=28):
     core["DhwStorageTemperature:0"] = {"value": tank}
     core["ChFlowSetpointTemp:0"] = {"value": 28}
     menu["348"]["value"] = flow
-    _enable_dhw_charging(hass)
     hass.config_entries.async_update_entry(entry, options={CONF_TANK_CHARGING: True})
     return await _setup(hass, entry)
 

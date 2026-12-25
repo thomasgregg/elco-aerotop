@@ -1,4 +1,4 @@
-"""Shared ELCO Aerotop entity base."""
+"""Shared ELCO Heat Pumps entity base."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .capabilities import missing_reason
-from .const import DOMAIN, SYSTEM_TYPE_GALEVO
+from .const import DEVICE_NAME, DOMAIN, SYSTEM_TYPE_GALEVO
 from .coordinator import ElcoDataUpdateCoordinator
 
 _DEFAULT_OBJECT_ID_OVERRIDES = {
@@ -144,20 +144,19 @@ class ElcoAerotopEntity(CoordinatorEntity[ElcoDataUpdateCoordinator]):
         self._elco_object_id = _DEFAULT_OBJECT_ID_OVERRIDES.get(key, key)
         metadata = coordinator.data.discovery.plant_metadata
         header = coordinator.data.discovery.plant_header
+        family = "Galevo" if coordinator.data.discovery.system_type == SYSTEM_TYPE_GALEVO else "BSB"
+        model = (
+            str(header.get("applianceModel") or "").strip()
+            or str(header.get("ApplianceModel") or "").strip()
+            or str(metadata.get("wheModel") or "").strip()
+            or f"Heat Pump / {family}"
+        )
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.api.gateway_id)},
             manufacturer="ELCO",
-            model=str(
-                header.get("applianceModel")
-                or header.get("ApplianceModel")
-                or metadata.get("wheModel")
-                or (
-                    "Aerotop / Galevo"
-                    if coordinator.data.discovery.system_type == SYSTEM_TYPE_GALEVO
-                    else "Aerotop / BSB"
-                )
-            ),
-            name=f"ELCO Aerotop {coordinator.api.gateway_id}",
+            model=model,
+            name=coordinator.registered_device_name
+            or f"{DEVICE_NAME} {coordinator.api.gateway_id}",
             serial_number=str(metadata.get("gwSerial") or coordinator.api.gateway_id),
             sw_version=(str(metadata["gwFwVer"]) if metadata.get("gwFwVer") else None),
         )

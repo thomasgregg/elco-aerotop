@@ -11,7 +11,7 @@ Build a dashboard from ELCO entities using either of the YAML layouts below. For
 
 Install [Mini Graph Card](https://github.com/kalkih/mini-graph-card),
 [Uptime Card](https://github.com/dylandoamaral/uptime-card), and
-[Button Card](https://github.com/custom-cards/button-card) through HACS and reload the
+[Button Card](https://github.com/custom-cards/button-card) from **Settings → Marketplace** and reload the
 dashboard. The **Status** section shows two days in 36 bars per timeline, with a shared
 **80 min/bar** legend for **On**, **Changed**, **Off**, and **No data**. Keep the legend
 colors in sync with both timelines if you customize them. The native-card example uses
@@ -20,7 +20,7 @@ Home Assistant's History graph for activity and has no custom card requirements.
 The refresh shortcut calls the integration's **Refresh** button. The example uses
 placeholder entity IDs.
 The [Shortcut card](https://www.home-assistant.io/dashboards/shortcut/) requires Home
-Assistant 2026.5 or later. On older versions, copy the refresh button from the native example.
+Assistant 2026.5 or later.
 
 In addition to the shared entities listed below, the BSB example uses **Domestic hot water
 reduced temperature**, **Zone 1 heating active**, and the two **Maintenance code** and
@@ -38,7 +38,7 @@ sensor and reduced-temperature control.
    you already use, copy just the item under `views:` into that dashboard's existing
    `views:` list. Keep the indentation and choose a unique `path` for the view.
 3. Replace every `elco_example_…` reference with the corresponding **Entity ID** from
-   **Settings → Devices & services → ELCO Aerotop → Devices**. Replace repeated references
+   **Settings → Devices & services → ELCO Heat Pumps → Devices**. Replace repeated references
    in the graph and refresh action too. For a different heating zone, use that zone's
    thermostat and heat-request entities.
 4. Remove any card or graph series your gateway lacks. Save and check that the temperature,
@@ -56,10 +56,10 @@ sensor and reduced-temperature control.
 | `sensor.elco_example_last_successful_update` | Last successful update |
 | `button.elco_example_refresh` | Refresh |
 
-The example suffixes use the language-independent defaults for new entities. Home Assistant
-adds a prefix based on the device name. Existing installations can have localized or customized
-IDs, so copy the actual ID from the entity settings. The [entity reference](entities.md) lists
-the English names and the conditions for each entity.
+Home Assistant adds a prefix based on the device name. Copy the full ID from each
+entity’s settings. The [entity reference](entities.md) lists the English names and
+the conditions for each entity.
+
 On a cooling-capable system the request flag may cover both heating and cooling. The
 thermostat's activity shows the current action when the controller provides it.
 

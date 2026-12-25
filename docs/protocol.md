@@ -46,6 +46,55 @@ The integration reads `data.plant.systemType` to select the snapshot for each ga
 Commands start with uncached state. Home Assistant diagnostics include selected feature flags,
 readings, permissions and probe status. The raw responses stay out of the export.
 
+### Request and retry limits
+
+Each HTTP request allows 15 seconds to connect and 65 seconds for a socket read, with a
+70-second total limit. Regular Galevo polling gives the plant and each zone separate
+70-second budgets. BSB `GetData` shares a budget of 70 seconds per requested zone across
+the whole operation. Retrying a failed snapshot uses the time remaining in that budget.
+
+Core reads can retry once after a fast transport interruption, a controller
+`Communication error`, or HTTP `408`, `500`, `502`, `503` or `504`. A timeout, TLS or
+certificate failure, rate limit or response with `Retry-After` skips this immediate retry.
+[Authentication](#authentication) has its own renewal path. The coordinator honors
+`Retry-After` for up to 24 hours. HTTP `429` without a usable delay pauses the gateway
+for five minutes. See [availability and recovery](discovery.md#availability-and-recovery)
+for the schedule after a failed poll.
+
+## How changes are verified
+
+Each gateway processes one command at a time. Before a change, the coordinator stops
+optional discovery, takes the same gateway lock used for polling and reads the affected
+settings without using cached values. It checks permissions, allowed options, limits
+and related setpoints against that response. For example, changing a scheduled comfort
+temperature preserves the companion reduced or economy value.
+
+| Control | What the integration checks |
+|---|---|
+| Zone target or mode | The selected zone, season, allowed modes and paired targets. Zone 1 on BSB uses line 700 for mode changes. |
+| BSB hot water | Fresh plant data through one known zone, including comfort, reduced and mode. |
+| Galevo hot-water temperature or boost | Six hot-water items without requesting individual heating zones. A scheduled edit checks both targets. |
+| Galevo tank charge mode | The current value, write permission and offered codes for menu 6.9.3. Only this parameter is reread. |
+| BSB tuning and holiday level | The specific allowed datapoint and its current limits or choices. |
+| Holiday period | The current zone holiday on BSB or the plant-wide period on Galevo. See [holiday behavior](holidays.md). |
+
+The integration updates Home Assistant from the response to a fresh read. A core refresh
+after a command skips the plant header and controller error list. BSB can fetch optional
+system items in the background. Galevo publishes only the fields covered by the read.
+Checking only hot water or tank charge mode leaves the next full poll in place.
+
+Galevo checks the result immediately. For hot-water temperature, boost and tank charge
+mode, a mismatch allows two more reads, first after one second and then after another
+four seconds. These waits and reads share a 15-second budget and stop on a match.
+Other commands using the same Galevo verification routine allow one immediate reread
+on mismatch. A final mismatch means the change is unconfirmed. If the read fails,
+the outcome may be unknown.
+
+A timeout, disconnect or ambiguous server response can occur after the controller
+accepts a change. The integration checks the affected values when Remocon permits it
+and never resends the command because of an ambiguous outcome. An explicit authentication
+rejection can allow one replay after session renewal.
+
 ## Optional read-only discovery
 
 The following calls expand model discovery without enabling any corresponding write operation:
@@ -164,6 +213,12 @@ See the [Siemens RVS61 controller manual](https://www.siemensbolt.hu/doc/siemens
 and the [Siemens Modbus parameter list](https://www.riello.com/france/produits/catalogue-des-chauffages?action=download&id=20185704-00e586f9ff2ad720b7e34cd7e1399abb)
 and [Remocon energy diagnostics issue](https://github.com/thomasgregg/elco-aerotop/issues/28).
 
+If the combined cumulative energy request returns HTTP `500`, the integration can read
+the counters individually. It waits 24 hours before trying the combined request again
+and skips individual addresses that returned no point, an out-of-service value or another
+HTTP `500` during that period. Authentication, rate limit and transport failures stop
+the individual reads. The regular polling interval stays unchanged.
+
 ### BSB annual history and Galevo menu discovery
 
 Annual energy history is also a BSB menu family, not the cloud metering response. Ten verified
@@ -243,8 +298,8 @@ Galevo hot-water temperature and boost commands request `DhwMode`, `DhwTemp`,
 `IsDhwBoost` together with caching disabled. A successful immediate check takes
 two item reads and one write regardless of the zone count. Schedule-aware edits
 also check the program when needed. Commands that include a mode still read the
-full snapshot. Debug logs show the gateway wait, preflight, command and individual
-confirmation read times. The command time includes any nested program read.
+full snapshot. See [how changes are verified](#how-changes-are-verified) for the
+confirmation schedule and handling of delayed responses.
 
 Some option items report `kind=3` and zero for all three numeric constraints.
 For this shape a nonempty list of finite numeric options defines the allowed
@@ -596,24 +651,10 @@ POST /R2/PlantDhwBsb/Save/{gateway}
 Its body contains the full fresh `plantData` snapshot plus `comfortTemp`, `reducedTemp`, and
 `dhwMode`.
 
-Both families serialize polling, discovery, and writes through a gateway-traffic lock. A command
-cancels optional discovery before its uncached read and write. A BSB zone write reads the affected
-zone, and a BSB hot-water write requests plant state through one known zone.
-
-`GetData` has a complete-operation deadline of 70 seconds per requested zone. Within that same
-budget, the whole snapshot restarts once after a fast non-TLS transport interruption, a controller
-`Communication error`, or HTTP `408`, `500`, `502`, `503`, or `504`. Partial multi-zone snapshots
-are discarded. Full timeouts, certificate/TLS failures, authentication failures, `Retry-After`,
-rate limits, and other response errors are not immediately retried. After the read fails, the
-coordinator requests an earlier Home Assistant refresh at 60 seconds, 5 minutes, and 15 minutes,
-then returns to the configured polling interval; server-provided `Retry-After` takes precedence.
-
-Writes are not repeated after a transport failure, timeout, HTTP `408`, or `5xx`, because the
-controller may already have accepted the command. Instead, one fresh scoped read reconciles the
-requested values. A matching read confirms success, an old value reports an unconfirmed command,
-and a failed read reports an unknown outcome. `Retry-After` suppresses that immediate reconciliation
-read. Only an explicit authentication rejection can renew the session and replay once; the rejected
-request was not accepted as an authenticated controller command.
+BSB discards partial multi-zone snapshots. A retry restarts the entire snapshot within
+the [shared deadline](#request-and-retry-limits). After a transport failure, timeout,
+HTTP `408` or `5xx` during a write, one fresh read checks the requested values unless
+Remocon requires a delay. See [how changes are verified](#how-changes-are-verified).
 
 For BSB Zone 1, the integration reads heating-circuit line 700, checks the requested mode
 against the zone and datapoint options, and writes that address alone when a change is needed.

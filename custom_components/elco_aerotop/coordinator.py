@@ -1,11 +1,11 @@
-"""Data coordinator for ELCO Aerotop."""
+"""Data coordinator for ELCO Heat Pumps."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Generator
-from contextlib import asynccontextmanager, contextmanager, suppress
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -58,9 +58,11 @@ from .control_mapping import ZONE_MODE_AUTOMATIC
 from .galevo import (
     DHW_SETPOINT_ALWAYS,
     DHW_SETPOINT_REDUCED,
+    dhw_charging_inputs_available,
     dhw_scheduled_period,
     editable_dhw_target_route,
     effective_dhw_target_temperature,
+    estimated_dhw_charging,
     next_time_program_transition,
     system_item_number,
 )
@@ -153,17 +155,6 @@ class _RefreshPlan:
         return self.hourly or (not self.settings_only and name in confirmed_live)
 
 
-@contextmanager
-def _command_timer(description: str, phase: str) -> Generator[None, None, None]:
-    """Measure command phases without recording identifiers, payloads or settings."""
-    clock = asyncio.get_running_loop().time
-    start = clock()
-    try:
-        yield
-    finally:
-        _LOGGER.debug("Galevo %s / %s took %.3f s", description, phase, clock() - start)
-
-
 def _point_problem(point: Any) -> str | None:
     """Distinguish a missing record from a returned but unusable point."""
     if point is None:
@@ -239,6 +230,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             always_update=False,
         )
         self.api = api
+        self.registered_device_name: str | None = None
         self._scan_interval = scan_interval
         # Server-localized text (e.g. ZoneName) follows the UI language —
         # the APK sends Locale.getDefault().getLanguage() (language part
@@ -266,8 +258,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self._background_discovery_task: asyncio.Task[None] | None = None
         self._hp_status_task: asyncio.Task[None] | None = None
         self._hp_status_items: dict[str, dict[str, Any]] = {}
-        # A fresh EM20 batch can confirm a new pairing even if the flow repeats.
-        self.em20_status_sequence = 0
+        self._flow_charging: bool | None = None
         self.tank_charging = TankCharging()
         self._core_sequence = 0
         self._flow_sequence: int | None = None
@@ -293,14 +284,31 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         entry.async_on_unload(self._cancel_dhw_transition_timer)
 
     @property
-    def use_tank_charging(self) -> bool:
-        """Limit the trial to opted-in EM20 gateways."""
+    def _has_em20(self) -> bool:
         return (
             self._system_type() == SYSTEM_TYPE_GALEVO
             and (self._features or {}).get("hasEm20") is True
+        )
+
+    @property
+    def use_tank_charging(self) -> bool:
+        """Limit the trial to opted-in EM20 gateways."""
+        return (
+            self._has_em20
             and self.config_entry is not None
             and self.config_entry.options.get(CONF_TANK_CHARGING) is True
         )
+
+    @property
+    def dhw_charging_estimate(self) -> bool | None:
+        """Return the last paired EM20 reading, or the explicitly selected tank trial."""
+        if not self._has_em20:
+            return None
+        if self.use_tank_charging:
+            return self.tank_charging.state
+        if self.data is None or not dhw_charging_inputs_available(self.data):
+            return None
+        return self._flow_charging
 
     @property
     def use_schedule_aware_dhw(self) -> bool:
@@ -422,7 +430,6 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             ) and not isinstance(err, ElcoAuthenticationError):
                 reason = type(err).__name__
             status[name] = reason if restricted else f"unavailable:{reason}"
-            _LOGGER.debug("Optional Remocon probe %s is unavailable: %s", name, reason)
             if isinstance(err, ElcoResponseError) and (
                 err.status == 429 or err.retry_after is not None
             ):
@@ -1212,9 +1219,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             _LOGGER.debug("Heat-pump status readings unavailable: %s", _failure_reason(err))
 
         if em20_batch_completed:
-            self.em20_status_sequence += 1
-            if self.use_tank_charging:
-                self._flow_sequence = capture
+            self._flow_sequence = capture
         self._publish_hp_status(items, em20_batch_completed=em20_batch_completed)
 
     @callback
@@ -1223,9 +1228,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
     ) -> None:
         """Update the optional heat-pump readings on the latest core snapshot.
 
-        A completed EM20 batch notifies listeners even when every reading came
-        back numerically identical: consumers keying on the batch sequence
-        must still learn that the pairing inputs refreshed.
+        Even identical flow readings can confirm a changed heating setpoint.
+        Compute before notifying listeners so first discovery gets this batch.
         """
         if self.unloading or (items == self._hp_status_items and not em20_batch_completed):
             return
@@ -1238,8 +1242,15 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             menu_items=self._menu_items_with_hp_status(self._slow_discovery.menu_items),
         )
         self.data = replace(self.data, discovery=discovery)
+        # A core-only update can carry forward an older flow. Never recompute
+        # from that combination, or pair a late batch with a newer setpoint.
         if em20_batch_completed and self._flow_sequence == self._core_sequence:
-            self.tank_charging.assist(self.data, dt_util.now())
+            if self.use_tank_charging:
+                self.tank_charging.assist(self.data, dt_util.now())
+            else:
+                self._flow_charging = estimated_dhw_charging(self.data)
+        else:
+            self._flow_charging = None
         self.async_update_listeners()
 
     @callback
@@ -1582,6 +1593,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     with suppress(asyncio.CancelledError):
                         await self._hp_status_task
                 self._hp_status_items = {}
+                self._flow_charging = None
                 self.heat_pump_controller_status = None
                 self.dhw_output_active = None
             updated_data = self._core_snapshot(data, system_items or {}, status, system_type)
@@ -2102,8 +2114,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         """Check the original destination again under the gateway lock."""
         if displayed_route != DHW_SETPOINT_ALWAYS:
             try:
-                with _command_timer("Domestic hot water change", "program read"):
-                    schedule = await self.api.async_get_galevo_time_prog("Dhw")
+                schedule = await self.api.async_get_galevo_time_prog("Dhw")
             except (ElcoConnectionError, ElcoResponseError) as err:
                 # This is a preflight read. Never reconcile it as a possible write.
                 self._record_response_backoff(err)
@@ -2219,22 +2230,14 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         """Verify a single write without publishing intermediate stale snapshots."""
         observed: T | None = None
 
-        async def send() -> None:
-            with _command_timer(description, "command"):
-                await write()
-
-        async def readback() -> T:
-            with _command_timer(description, "confirmation read"):
-                return await read()
-
         async def reconcile() -> T:
             nonlocal observed
             try:
-                observed = await readback()
+                observed = await read()
                 if matches(observed):
                     return observed
                 if not delayed_confirmation:
-                    observed = await readback()
+                    observed = await read()
                     return observed
                 # Only reads are repeated. The same guard applies after an ambiguous POST.
                 async with asyncio.timeout(_DHW_CONFIRMATION_BUDGET):
@@ -2242,7 +2245,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                         self._check_command_allowed()
                         await asyncio.sleep(delay)
                         self._check_command_allowed()
-                        observed = await readback()
+                        observed = await read()
                         if matches(observed):
                             break
                 return observed
@@ -2254,7 +2257,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 raise
 
         failure = await self._async_write_with_reconciliation(
-            write=send,
+            write=write,
             reconcile=reconcile,
             matches=matches,
             description=description,
@@ -2328,28 +2331,21 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         """Validate, send and verify a Galevo command under the gateway lock."""
         if self._system_type() != SYSTEM_TYPE_GALEVO:
             raise HomeAssistantError("This control requires a Galevo gateway")
-        started = asyncio.get_running_loop().time()
         async with self._command_lock:
             try:
                 await self._async_cancel_deferred_discovery()
                 async with self._command_gateway_access():
-                    _LOGGER.debug(
-                        "Galevo %s / gateway wait took %.3f s",
-                        description,
-                        asyncio.get_running_loop().time() - started,
-                    )
-                    with _command_timer(description, "preflight"):
-                        fresh = await read()
-                        if validate_change is not None:
-                            try:
-                                validate_change(fresh)
-                            except ValueError:
-                                publish(fresh)
-                                raise
-                            if matches(fresh):
-                                publish(fresh)
-                                return
-                        self._check_command_allowed()
+                    fresh = await read()
+                    if validate_change is not None:
+                        try:
+                            validate_change(fresh)
+                        except ValueError:
+                            publish(fresh)
+                            raise
+                        if matches(fresh):
+                            publish(fresh)
+                            return
+                    self._check_command_allowed()
                     observed, failure = await self._async_galevo_write_and_read(
                         write=lambda: write(fresh),
                         matches=matches,

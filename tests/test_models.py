@@ -353,19 +353,19 @@ def test_room_probe_fault_masks_retained_galevo_zone_temperature():
 
 
 @pytest.mark.parametrize(
-    ("raw", "kind", "blockers"),
+    ("raw", "blockers"),
     [
-        (0, "integer", ()),
-        ("0", "string", ()),
-        (0.0, "float", ()),
-        ("0.0", "string", ("noncanonical_value",)),
-        (" 0 ", "string", ("noncanonical_value",)),
-        ("00", "string", ("noncanonical_value",)),
+        (0, ()),
+        ("0", ()),
+        (0.0, ()),
+        ("0.0", ("noncanonical_value",)),
+        (" 0 ", ("noncanonical_value",)),
+        ("00", ("noncanonical_value",)),
     ],
 )
-def test_menu_diagnostics_distinguish_equivalent_readings(raw, kind, blockers):
+def test_menu_writes_require_unambiguous_values(raw, blockers):
     mode = plant_menu_select({"value": raw, "readOnly": False, "options": [0]}, {0: "first"})
-    assert mode and mode.value == 0 and mode.value_type == kind
+    assert mode and mode.value == 0
     assert mode.write_blockers == blockers
     assert mode.read_only == bool(blockers)
     if blockers:
@@ -374,7 +374,7 @@ def test_menu_diagnostics_distinguish_equivalent_readings(raw, kind, blockers):
             mode.validate_change(0)
     else:
         assert mode.raw_value == raw
-        assert type(mode.raw_value) is (str if kind == "string" else int)
+        assert type(mode.raw_value) is (str if isinstance(raw, str) else int)
         mode.validate_change(0)
 
 
@@ -396,17 +396,9 @@ def test_menu_diagnostics_distinguish_equivalent_readings(raw, kind, blockers):
 @pytest.mark.parametrize("value", [0, 0.0])
 def test_menu_permission_checks_preserve_boolean_semantics(name, expected, value):
     item = {"value": value, "options": [0], "readOnly": False}
-    for flag, safe in (
-        (expected, expected),
-        (None, None),
-        (int(expected), "integer"),
-        ("PRIVATE", "string"),
-        (["PRIVATE"], "array"),
-        ({"detail": "PRIVATE"}, "object"),
-    ):
+    for flag in (expected, None, int(expected), "PRIVATE", ["PRIVATE"], {"detail": "PRIVATE"}):
         mode = plant_menu_select({**item, name: flag}, {0: "first"})
         assert mode is not None
-        assert dict(mode.permission_flags)[name] == safe
         assert "PRIVATE" not in repr(mode)
         assert mode.read_only is (flag is not expected)
         assert mode.write_blockers == (

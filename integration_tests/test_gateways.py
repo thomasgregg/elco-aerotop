@@ -22,6 +22,12 @@ async def test_mixed_controller_gateways_work_together(hass, monkeypatch, same_a
     bsb_api, _ = fake_gateway(monkeypatch)
     bsb_entry, bsb_thermostat, _ = existing_entry(hass)
 
+    device_registry = dr.async_get(hass)
+    original = device_registry.async_get_or_create(
+        config_entry_id=bsb_entry.entry_id,
+        identifiers={(DOMAIN, GATEWAY_ID)},
+        name=f"ELCO Aerotop {GATEWAY_ID}",
+    )
     galevo_api = AsyncMock(spec=ElcoApiClient)
     galevo_api.gateway_id = GALEVO_ID
     galevo_api.system_type = 3
@@ -102,7 +108,6 @@ async def test_mixed_controller_gateways_work_together(hass, monkeypatch, same_a
     assert sessions[GATEWAY_ID] is not sessions[GALEVO_ID]
     assert sessions[GATEWAY_ID].cookie_jar is not sessions[GALEVO_ID].cookie_jar
 
-    device_registry = dr.async_get(hass)
     bsb_device = device_registry.async_get_device_by_identifier(
         (DOMAIN, GATEWAY_ID), bsb_entry.entry_id
     )
@@ -110,6 +115,11 @@ async def test_mixed_controller_gateways_work_together(hass, monkeypatch, same_a
         (DOMAIN, GALEVO_ID), galevo_entry.entry_id
     )
     assert bsb_device.id != galevo_device.id
+    assert bsb_device.id == original.id
+    assert bsb_device.name == f"ELCO Aerotop {GATEWAY_ID}"
+    assert bsb_entry.title == "Existing BSB"
+    assert galevo_entry.title == "ELCO Heat Pump Galevo fixture"
+    assert galevo_device.name == f"ELCO Heat Pump {GALEVO_ID}"
     registry = er.async_get(hass)
     plant_mode = registry.async_get_entity_id("select", DOMAIN, f"{GALEVO_ID}_plant_mode")
     assert registry.async_get(plant_mode).device_id == galevo_device.id

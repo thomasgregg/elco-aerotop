@@ -1,5 +1,5 @@
 {
-  "title": "ELCO Aerotop",
+  "title": "ELCO Heat Pumps",
   "common": {
     "holiday": "Heating holiday",
     "holiday_reduced": "Heating holiday (Reduced)",
@@ -63,7 +63,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "ELCO Aerotop options",
+        "title": "ELCO Heat Pumps options",
         "data": {
           "scan_interval": "Polling interval in seconds",
           "tank_charging": "Use tank temperature and flow to estimate hot-water charging (experimental)",

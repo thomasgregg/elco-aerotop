@@ -230,9 +230,7 @@ async def test_hybrid_sensor_follows_portal_and_diagnostics_use_cache(hass, gale
                 "value": value,
                 "read_only": value == 1,
                 "options": [2, 0, 1],
-                "value_type": "integer",
-                "permission_flags": {"readOnly": value == 1},
-                "write_blockers": ["readOnly_must_be_false"] if value == 1 else [],
+                **({"write_blockers": ["readOnly_must_be_false"]} if value == 1 else {}),
             }
         }
         assert "PRIVATE" not in json.dumps(report)
@@ -253,14 +251,7 @@ async def test_hybrid_diagnostics_explain_hidden_select_without_raw_data(hass, g
     _hybrid_menu(api, "0")
     report = await async_get_config_entry_diagnostics(hass, entry)
     mode = report["data"]["discovery"]["plant_menu"]["tank_charge_mode"]
-    assert mode["value_type"] == "string"
-    assert mode["permission_flags"] == {
-        "readOnly": False,
-        "error": "object",
-        "enabled": None,
-        "editable": False,
-        "writable": "string",
-    }
+    assert set(mode) == {"value", "options", "read_only", "write_blockers"}
     assert set(mode["write_blockers"]) == {
         "error_must_be_false",
         "enabled_must_be_true",
@@ -276,16 +267,16 @@ async def test_hybrid_diagnostics_explain_hidden_select_without_raw_data(hass, g
     assert row(hass, "tank_charge_mode", "select")
     report = await async_get_config_entry_diagnostics(hass, entry)
     mode = report["data"]["discovery"]["plant_menu"]["tank_charge_mode"]
-    assert not mode["read_only"] and mode["write_blockers"] == []
-    assert mode["permission_flags"] == {"readOnly": False}
+    assert mode == {"value": 0, "options": [2, 0, 1], "read_only": False}
     assert api.async_get_galevo_plant_menu.await_count == 2
     api.async_set_galevo_plant_menu.assert_not_awaited()
 
 
 @pytest.mark.parametrize("float_codes", [False, True])
 async def test_hybrid_select_uses_fresh_value_and_only_reads_one_setting(
-    hass, galevo_fixture, float_codes
+    hass, galevo_fixture, float_codes, caplog
 ):
+    caplog.set_level("DEBUG", logger=coordinator_module.__name__)
     api, entry, _ = galevo_fixture
     _hybrid_menu(api, 0.0 if float_codes else 0)
     coordinator = await setup(hass, entry)
@@ -296,8 +287,7 @@ async def test_hybrid_select_uses_fresh_value_and_only_reads_one_setting(
     if float_codes:
         report = await async_get_config_entry_diagnostics(hass, entry)
         mode = report["data"]["discovery"]["plant_menu"]["tank_charge_mode"]
-        assert mode["value_type"] == "float" and mode["permission_flags"] == {"readOnly": False}
-        assert not mode["read_only"] and not mode["write_blockers"]
+        assert mode == {"value": 0, "options": [2, 0, 1], "read_only": False}
         assert hass.states.get(control).state == "standard"
     else:
         item["value"] = "1"  # Changed in the portal since discovery.
@@ -309,6 +299,7 @@ async def test_hybrid_select_uses_fresh_value_and_only_reads_one_setting(
         item["value"] = float(value) if float_codes else value
 
     api.async_set_galevo_plant_menu.side_effect = submit
+    caplog.clear()
     for target in ("fast", "heat_pump_only", "standard"):
         api.reset_mock()
         await hass.services.async_call(
@@ -327,6 +318,7 @@ async def test_hybrid_select_uses_fresh_value_and_only_reads_one_setting(
         assert hass.states.get(sensor).state == hass.states.get(control).state == target
         assert (coordinator._hourly_due, coordinator._daily_due) == deadlines
 
+    assert not [r for r in caplog.records if r.name == coordinator_module.__name__]
     api.reset_mock()
     await coordinator.async_set_galevo_plant_menu("U6_9_3", 0)
     api.async_get_galevo_plant_menu.assert_awaited_once_with(("U6_9_3",))
@@ -366,7 +358,7 @@ async def test_hybrid_permissions_and_options_change_before_submit(hass, galevo_
     coordinator = await setup(hass, entry)
     report = await async_get_config_entry_diagnostics(hass, entry)
     mode = report["data"]["discovery"]["plant_menu"]["tank_charge_mode"]
-    assert mode["permission_flags"] == {} and mode["write_blockers"] == ["readOnly_missing"]
+    assert mode["write_blockers"] == ["readOnly_missing"]
     assert not row(hass, "tank_charge_mode", "select")
     item["readOnly"] = False
     await coordinator.async_manual_refresh()

@@ -2,7 +2,7 @@
 
 [Back to the main README](../README.md) · [Compare BSB and Galevo support](../README.md#what-you-can-do)
 
-This page documents every Home Assistant entity family exposed by ELCO Aerotop: where it appears
+This page documents every Home Assistant entity family exposed by ELCO Heat Pumps: where it appears
 on the device page, whether it is enabled by default, when it is created, and whether it can write
 to Remocon.
 
@@ -37,13 +37,15 @@ unrecognized controller family blocks commands, including after reload.
 
 ## Reading the tables
 
-- `<device>` is Home Assistant's generated slug for ELCO Aerotop plus the gateway ID.
+- `<device>` represents the device part of an entity ID. The default format is
+  `elco_heat_pump_<gateway-id>`.
+  Use the actual IDs from Home Assistant if you have customized names or ID formats.
 - `<zone>` is the heating-zone number returned by Remocon.
 - `<slot>` is one of ten controller energy-history records.
 - **Section** is where Home Assistant groups the entity. Sensors means no special category;
   Configuration and Diagnostics are Home Assistant entity categories.
-- **Default** applies when an entity is first registered. Home Assistant preserves an existing
-  user's enabled/disabled registry choice during upgrades.
+- **Default** applies when an entity is first registered. You can enable or disable
+  individual entities in Home Assistant.
 - **Access** describes the commands an entity supports when available.
 
 A **disabled** entity exists in the entity registry but is not loaded until enabled. An
@@ -53,13 +55,12 @@ temporarily unavailable entity can recover on a later poll under the same ID.
 ## Testing status and how to help
 
 Automated tests cover BSB and Galevo, including running both in one Home Assistant instance.
-A BSB installation passed an upgrade check from `v0.3.17`. Recorded Galevo hardware checks cover
-plant mode, scheduled hot-water comfort, the active heating thermostat, and entity availability
-after upgrading. The gateway's firmware and installed options determine which other controls
-are available. [Galevo hardware retest](https://github.com/thomasgregg/elco-aerotop/issues/3#issuecomment-7095033094)
+Galevo hardware checks cover plant mode, scheduled hot-water comfort, the active heating
+thermostat and entity availability. The gateway's firmware and installed options determine
+which other controls are available. [Galevo hardware retest](https://github.com/thomasgregg/elco-aerotop/issues/3#issuecomment-7095033094)
 
-The EM20 contributor reported readings from one Galevo gateway. v0.4.4 adds automated
-Home Assistant tests for optional reads, rate limiting, and source switching. Field feedback on
+The EM20 contributor reported readings from one Galevo gateway. Automated Home Assistant
+tests cover optional reads, rate limiting, and source switching. Field feedback on
 the released implementation is welcome in the [EM20 PR thread](https://github.com/thomasgregg/elco-aerotop/pull/5).
 
 Testing is especially useful for:
@@ -103,8 +104,7 @@ numbers, addresses, or other personal data.
 | Galevo estimated SPF | Sensors | Enabled, when complete data is returned | Heating and hot-water performance for the previous calendar year |
 
 Entity category and entity domain answer different questions. The writable holiday operating
-level is a Configuration select; its older sensor counterpart remains a read-only Diagnostic for
-compatibility. A diagnostic temperature remains a temperature sensor even though it appears under
+level is a Configuration select. Its read-only sensor appears under Diagnostics. A diagnostic temperature remains a temperature sensor even though it appears under
 Diagnostics.
 
 ## Primary controls
@@ -282,9 +282,8 @@ out-of-service flag makes only the affected entity unavailable.
 On BSB gateways, measured circuit supply (`ChFlowTemp`) and its target
 (`ChFlowSetpointTemp`) are discovered independently. A valid temperature or an explicit
 availability flag confirms support. Home Assistant remembers confirmed readings across
-restarts. On upgrade, a registry entry created by an older release keeps its entity ID
-and customizations. Automatic card matching uses it again once the gateway confirms
-the reading. An explicitly selected source stays assigned during a data outage.
+restarts. Automatic card matching uses each reading as soon as the gateway confirms it.
+An explicitly selected source stays assigned during a data outage.
 
 **Domestic hot water effective target temperature** follows the current program period in
 Time Based mode. A confirmed manual boost uses comfort during that mode. Always active uses
@@ -381,8 +380,7 @@ Zero is a valid counter reading. Missing values and controller errors make an ex
 unavailable until the next usable read. Home Assistant records the counters as
 `total_increasing`, so a counter decreasing at a controller reset begins a new meter cycle.
 The integration reports runtimes in hours and converts the raw seconds returned by Remocon.
-If you enabled runtime entities in v0.5.15b1, their recorded history may still contain readings
-with the old scale. The fix applies to readings received after the upgrade.
+This conversion applies to incoming readings. It does not rescale recorded history.
 The controller's accumulated factor is also separate from the instantaneous COP (8398) and the
 fixed-date annual factors. Values outside 0–10 remain available in redacted diagnostics for
 comparison with the controller and are unavailable as a factor sensor. The factor and energy
@@ -397,12 +395,11 @@ consumption for the equipment you want to track. [Home Assistant Utility Meter](
 
 ## Galevo heat-pump status with EM20
 
-Starting in [v0.4.4](https://github.com/thomasgregg/elco-aerotop/releases/tag/v0.4.4),
 Galevo plants that report an EM20 energy manager can show these read-only sensors. Look
 under **Sensors** on the ELCO device page. Each sensor is enabled by default when a usable
 reading first appears.
 
-| Sensor | Default entity ID for new entities | Reading |
+| Sensor | Default entity ID | Reading |
 | --- | --- | --- |
 | Heat pump mode | `sensor.<device>_heat_pump_mode` | Operating mode reported by the EM20, including booster heating/cooling, defrost, protection, faults and cascade operation. See the [complete list of states](protocol.md#em20-heat-pump-mode). |
 | Heating circuit backup heater | `sensor.<device>_ch_backup_resistance` | `off` or `on` |
@@ -437,14 +434,14 @@ supply only some readings. Once the sensors appear, use their actual entity IDs 
 | Flame on | `binary_sensor.<device>_flame_on` | Enabled | Boiler capability or flame state exists |
 | Zone `<zone>` heat request | `binary_sensor.<device>_zone_<zone>_heat_request` | Enabled | A zone request flag is returned |
 | Domestic hot water boost | `binary_sensor.<device>_dhw_boost` | Enabled | Remocon returns `IsDhwBoost` |
-| Estimated DHW charging | `binary_sensor.<device>_dhw_charging` | Disabled | Galevo EM20 with flow inputs or the optional tank trial |
+| Estimated DHW charging | `binary_sensor.<device>_dhw_charging` | Enabled | Galevo EM20 with flow inputs or the optional tank trial |
 
 On cooling-capable systems, heat request may represent a combined heating-or-cooling request. The
 thermostat activity is preferable when separate heating/cooling flags are returned.
 
 ### Estimated charging trial
 
-On a Galevo system with an EM20, enable **Estimated DHW charging** on the device.
+Galevo EM20 systems use the [flow estimate](#default-flow-estimate) by default.
 To try the alternative method, open the integration's options and select
 **Use tank temperature and flow to estimate hot-water charging (experimental)**.
 Leave the polling interval unchanged for comparison. Turn the option off to return to
@@ -468,26 +465,28 @@ estimate expires on a subsequent sample after three hours without progress.
 Short cycles can fall entirely between polls. Check the actual setting and your
 automations before opting in. With default settings, the Flow card can show the current
 economy target while the water heater edits scheduled comfort in Time Based mode.
-The charging estimate and schedule-aware editing are independent options.
+The experimental charging method and schedule-aware editing are independent options.
 If the operating mode changes during a temperature edit, review the refreshed target
 and retry. The separate permanent setting belongs to Always Active mode.
 
 ### Default flow estimate
 
-**Estimated DHW charging** is a derived reading for Galevo plants with an EM20 energy manager,
-which report no direct hot-water charging state. It is disabled by default while its accuracy
-is evaluated; enable it in the entity registry to use it. The estimate turns on when the
-heat-pump flow temperature (EM20 item 348) exceeds the heating-circuit flow setpoint by at
-least 11 K: space heating tracks its weather-compensated setpoint within a few kelvin and
-transient compressor-startup spikes were observed up to 10 K of excess, while hot-water
-charging drives the flow far above it (18 K and more in validation). The estimate is
-unavailable when either reading is missing, invalid, or out of service. It lags real events
-by the polling interval and can briefly outlast the end of charging while the flow
-temperature decays. The two inputs refresh on different cadences — the setpoint rides the
-core snapshot, the flow reading a trailing batch — so the estimate only recomputes when a
-batch completes and never pairs a fresh setpoint with a stale flow; between batches it
-holds the last sound pairing, and the first value after enabling appears with the next
-completed batch.
+On Galevo EM20 systems, **Estimated DHW charging** is enabled automatically when both
+temperature readings are available. It uses the existing polling cycle. The first complete
+pair of readings supplies the initial state, even when the sensor appears after startup.
+
+The integration preserves manual overrides and respects Home Assistant’s **Enable newly added entities**
+setting. If you opted out, you can still enable the sensor on the device page.
+
+The estimate turns on when the heat-pump flow temperature (EM20 item 348) is at least
+11 K above the heating-circuit flow setpoint. In field tests, compressor startup caused
+spikes of up to 10 K and hot-water charging produced differences of 18 K or more.
+The estimate can lag by one polling interval and stay on briefly as the flow cools.
+Short cycles can fall between polls.
+
+The setpoint arrives before the flow reading. The sensor holds the last confirmed pair
+while waiting for the new flow. If either input is missing, invalid or out of service,
+or a late flow reading belongs to an older poll, the estimate becomes unavailable.
 
 When enabled, this sensor can also supply the Flow card’s hot-water status and expected tank route. The card prefers the controller’s Q3 output when available in the entity registry and labels the temperature-derived status as estimated. See the [Flow card guide](flow-card.md).
 
@@ -561,6 +560,11 @@ current-holiday writes, and schedule discovery still need reports from populated
 
 ## Diagnostics enabled by default
 
+Home Assistant uses the same firmware value for the **Gateway firmware** sensor and the
+device information. Owner and account language fields depend on the BSB account response.
+Owner phone sensors are disabled by default. See [availability and recovery](discovery.md#availability-and-recovery)
+for the difference between a complete refresh and an individual status check.
+
 | Entity | Typical entity ID | Kind | Created/available when |
 |---|---|---|---|
 | Gateway serial | `sensor.<device>_gateway_serial` | Metadata | Plant metadata returns it |
@@ -598,7 +602,7 @@ current-holiday writes, and schedule discovery still need reports from populated
 
 The count includes all returned records. An empty list reports `0` and `off`. If the Remocon
 read fails or returns a value other than a list, both registered sensors show `unavailable` and
-the binary sensor's error records are cleared. On a new installation, the sensors first appear
+the binary sensor's error records are cleared. The sensors first appear
 when Remocon returns a list. Existing entities retain their IDs and recover when a list returns.
 
 BSB line 7000 can return two simultaneous maintenance messages, so code and priority have two
@@ -693,7 +697,7 @@ and domestic hot water by the total electricity used for those same services ove
 through December of the prior year. For example, 9,000 kWh of heat and 3,000 kWh of electricity
 give an estimated SPF of 3.00. The ratio combines the kWh totals across all months and uses.
 Its `year` attribute shows the year represented by the value. The calculation excludes cooling.
-New entities use `sensor.<device>_estimated_spf_previous_calendar_year`. In German, the
+The default ID is `sensor.<device>_estimated_spf_previous_calendar_year`. In German, the
 sensor is named **Geschätzte Jahresarbeitszahl – Vorjahr**. Home Assistant displays two
 decimals by default. Templates and automations can still read the full calculated value.
 
@@ -734,10 +738,6 @@ Home Assistant groups the eight fields of each record together.
 | Energy brought in heating `<slot>` | `sensor.<device>_annual_energy_input_heating_<slot>` | kWh | Input energy assigned to heating |
 | Energy brought in DHW `<slot>` | `sensor.<device>_annual_energy_input_dhw_<slot>` | kWh | Input energy assigned to hot water |
 | Energy brought in cooling `<slot>` | `sensor.<device>_annual_energy_input_cooling_<slot>` | kWh | Input energy assigned to cooling |
-
-Existing unique IDs are unchanged, so upgrades preserve entity IDs, history, registry settings,
-automations, and dashboards. Home Assistant may derive a grouped object ID from the new display
-name only when an entity is registered for the first time.
 
 ### Record hierarchy and OFF flags
 
@@ -792,7 +792,9 @@ They are **not suitable as direct Home Assistant Energy Dashboard inputs**, whic
 continuously increasing total or interval statistics with defined reset behavior. A communication
 or out-of-service flag affects only its corresponding child entity.
 
-## Discovery and upgrades
+<a id="discovery-and-upgrades"></a>
+
+## Entity discovery
 
 A controller family determines which data the integration knows how to interpret.
 Each optional reading needs its own usable value or a specific signal of support.
@@ -801,17 +803,16 @@ A missing list gives no count. Permission errors and out-of-service flags leave 
 readings pending. Once confirmed, an optional reading can recover under its existing ID
 after an outage or a restart. Disabled diagnostics stay disabled until you enable them.
 
-### Review older entries
+### Review unconfirmed entities
 
 1. Wait for the first background refresh to finish. Open **Settings → Devices & services →
-   ELCO Aerotop** and choose **Download diagnostics** from the entry menu.
+   ELCO Heat Pumps** and choose **Download diagnostics** from the entry menu.
 2. In `capability_review`, look at `unconfirmed_registry_entries`. Each row shows the domain,
    integration key, reason, disabled and custom-name flags, and counts of direct references
    from automations and scripts. `waiting_by_reason` also counts candidates without an entity.
    The report contains no user-defined names or entity IDs.
-3. Treat this as a snapshot. Older releases did not record confirmation for most fields. A
-   temporary outage can put a previously working reading on this list. Check its history,
-   **Related**, dashboards, templates and external consumers. A count of zero cannot rule
+3. Treat this as a snapshot. A temporary outage can put a previously working reading on this list.
+   Check its history, **Related**, dashboards, templates and external consumers. A count of zero cannot rule
    out indirect references. The integration leaves existing entries alone.
 4. To stop tracking a confirmed unused entry, open its settings under **Entities** and turn
    **Enabled** off. Turn it back on there to reverse the choice. Avoid deleting entries
@@ -837,7 +838,7 @@ writes until reload. Unknown families need a reviewed protocol mapping.
 | A Galevo zone read fails during a normal poll | The affected zone is unavailable. Fresh plant and healthy zone values stay available, and a recovery poll is scheduled |
 | An optional endpoint is unsupported, unauthorized, slow, or changed | Only that family is unavailable; core entities continue |
 | Entity is disabled by default | It exists in the registry but is not loaded until enabled |
-| Installation already has an enabled/disabled choice | Home Assistant preserves it on upgrade |
+| You manually enabled or disabled an entity | Home Assistant remembers your choice |
 
 Diagnostics capture every key/value returned by each JSON endpoint the integration calls. That is
 not every theoretical BSB address: Remocon does not publish the complete map, and unsupported
@@ -850,16 +851,14 @@ sensor, the same device and reading get the same default ID suffix in every lang
 For example, **Outside temperature** and **Außentemperatur** both use
 `sensor.<device>_outside_temperature`.
 
-Home Assistant preserves existing IDs, including ones it previously created in a different
-language and ones you renamed. Automations and dashboards continue to use those IDs after
-an upgrade or language change. Custom display names and enabled or disabled settings are
-preserved too. For an existing entity, copy its actual ID from the entity settings.
+Changing the display language keeps entity IDs, custom names and enabled settings intact.
+Copy the ID from the entity settings when configuring automations and dashboards.
 
 ## Enabling and disabling entities
 
-Open **Settings → Devices & services → ELCO Aerotop → Devices → ELCO Aerotop → Entities**, select
+Open **Settings → Devices & services → ELCO Heat Pumps → Devices → your heat pump → Entities**, select
 an entity, open its settings, and change **Enabled**. Alternatively use the main Entities page and
-filter by the ELCO Aerotop integration.
+filter by the ELCO Heat Pumps integration.
 
 A newer default does not overwrite an existing registry choice. Users who previously enabled all
 energy or duplicate entities keep them enabled until changing them manually. Entity-category
@@ -896,7 +895,3 @@ and 8003 (DHW status) still need verified Remocon field addresses.
 Short cycles can fall between polls. To look back at either entity, use Home
 Assistant History when Recorder is enabled for that entity. Recorder controls
 how long its history is kept.
-
-Version 0.4.13 retires the separate seven-day diagnostic recording from 0.4.12
-and its betas. On upgrade, the integration removes the old cache for that entry.
-The two entity IDs and their existing Recorder history are preserved.

@@ -829,6 +829,7 @@ async def test_optional_discovery_aborts_on_connection_failure() -> None:
     ],
 )
 async def test_optional_backoff_recovers_without_affecting_other_reads(error, reason, caplog):
+    caplog.set_level("DEBUG", logger="custom_components.elco_aerotop.coordinator")
     coordinator = _coordinator()
     request = AsyncMock(side_effect=[error, error, {"ok": True}])
     status = {}
@@ -844,6 +845,7 @@ async def test_optional_backoff_recovers_without_affecting_other_reads(error, re
     assert await probe("automated_monitoring", request, status) == {"ok": True}
     assert "automated_monitoring" not in coordinator._probe_failures
     assert "private" not in caplog.text
+    assert "Optional Remocon probe" not in caplog.text
 
 
 @pytest.mark.parametrize("name", ["automated_monitoring", "bsb_boiler_data"])

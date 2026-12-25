@@ -126,11 +126,6 @@ async def test_two_galevo_entries_isolate_options_and_permissions(hass, monkeypa
     for item in items.values():
         item["readOnly"] = True
     raw.update(comf={"value": 21, "ro": True}, econ={"value": 17, "ro": True})
-    for gateway in apis:
-        if gateway == GATEWAY_ID or second_em20:
-            er.async_get(hass).async_get_or_create(
-                "binary_sensor", DOMAIN, f"{gateway}_dhw_charging"
-            )
     await _start_pair(hass, first, second)
 
     def state(domain, key, gateway=other):

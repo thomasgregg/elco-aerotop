@@ -1,4 +1,4 @@
-"""Sensors for ELCO Aerotop."""
+"""Sensors for ELCO Heat Pumps."""
 
 from __future__ import annotations
 

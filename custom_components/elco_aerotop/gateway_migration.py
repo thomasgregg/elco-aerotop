@@ -17,7 +17,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Apply outstanding gateway ID and trial-cache migrations."""
+    """Upgrade gateway IDs, retired trial data and the EM20 charging default."""
     if entry.version != 1:
         return False
     if entry.minor_version >= CONFIG_ENTRY_MINOR_VERSION:
@@ -25,9 +25,35 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     if entry.minor_version < 2 and not _migrate_gateway_id(hass, entry):
         return False
-    await async_remove_legacy_history(hass, entry.entry_id)
+    if entry.minor_version < 3:
+        await async_remove_legacy_history(hass, entry.entry_id)
+    if entry.minor_version < 4:
+        _enable_charging_estimate(hass, entry)
     hass.config_entries.async_update_entry(entry, minor_version=CONFIG_ENTRY_MINOR_VERSION)
     return True
+
+
+def _enable_charging_estimate(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Lift only the previous integration default on this gateway's EM20 entity."""
+    # HA also uses INTEGRATION when automatic enabling is turned off for the entry.
+    if entry.pref_disable_new_entities or entry.disabled_by is not None:
+        return
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{entry.data[CONF_GATEWAY_ID]}_dhw_charging"
+    )
+    row = registry.async_get(entity_id) if entity_id else None
+    if (
+        row is None
+        or row.config_entry_id != entry.entry_id
+        or row.disabled_by is not er.RegistryEntryDisabler.INTEGRATION
+    ):
+        return
+    if row.device_id is not None:
+        device = dr.async_get(hass).async_get(row.device_id)
+        if device is None or device.disabled_by is not None:
+            return
+    registry.async_update_entity(row.entity_id, disabled_by=None)
 
 
 async def async_remove_legacy_history(hass: HomeAssistant, entry_id: str) -> None:
@@ -42,7 +68,7 @@ def _migrate_gateway_id(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         gateway_id = normalize_gateway_id(previous)
     except ValueError:
-        _LOGGER.error("Cannot migrate ELCO Aerotop because the saved gateway ID is invalid")
+        _LOGGER.error("Cannot migrate ELCO Heat Pumps entry with an invalid gateway ID")
         return False
 
     previous_id = previous.upper()
@@ -51,12 +77,13 @@ def _migrate_gateway_id(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         and (other.unique_id == gateway_id or other.data.get(CONF_GATEWAY_ID) == gateway_id)
         for other in hass.config_entries.async_entries(DOMAIN)
     ):
-        _LOGGER.error("Cannot migrate ELCO Aerotop because this gateway is already configured")
+        _LOGGER.error("Cannot migrate ELCO Heat Pumps entry for an already configured gateway")
         return False
     if previous_id != gateway_id and not _migrate_registry(hass, entry, previous_id, gateway_id):
         return False
 
     title = entry.title
+    # Only repair the generated legacy title. Preserve user titles and the old prefix.
     if title == f"ELCO Aerotop {previous}":
         title = f"ELCO Aerotop {gateway_id}"
     hass.config_entries.async_update_entry(
@@ -81,7 +108,7 @@ def _migrate_registry(
             continue
         new_id = f"{gateway_id}_{entity.unique_id.removeprefix(prefix)}"
         if entity_registry.async_get_entity_id(entity.domain, DOMAIN, new_id) is not None:
-            _LOGGER.error("Cannot migrate ELCO Aerotop because an entity key is already in use")
+            _LOGGER.error("Cannot migrate ELCO Heat Pumps entry with a duplicate entity key")
             return False
         updates[entity.entity_id] = new_id
 
@@ -94,7 +121,7 @@ def _migrate_registry(
         device.config_entries != {entry.entry_id}
         or any(other.id != device.id and new_identifier in other.identifiers for other in devices)
     ):
-        _LOGGER.error("Cannot migrate ELCO Aerotop because the device is shared or duplicated")
+        _LOGGER.error("Cannot migrate ELCO Heat Pumps entry with a shared or duplicate device")
         return False
 
     if device is not None:

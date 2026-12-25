@@ -1131,8 +1131,9 @@ def galevo_zone_poll(galevo_fixture, monkeypatch):
 
 @pytest.mark.parametrize("failed_zones", [(1,), (1, 2)], ids=["one-zone", "all-zones"])
 async def test_partial_poll_preserves_fresh_plant_and_recovers_same_entities(
-    hass, galevo_zone_poll, failed_zones
+    hass, galevo_zone_poll, failed_zones, caplog
 ):
+    caplog.set_level("INFO", logger="custom_components.elco_aerotop.coordinator")
     api, entry, _, items, zone_errors = galevo_zone_poll
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -1171,6 +1172,7 @@ async def test_partial_poll_preserves_fresh_plant_and_recovers_same_entities(
             )
 
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    assert caplog.text.count("Galevo zone data unavailable for zones") == 1
     assert diagnostics["data"]["unavailable_zones"] == list(failed_zones)
     with pytest.raises(HomeAssistantError, match="Invalid zone response"):
         await coordinator.async_set_zone_temperature(1, "comfort", 22)
@@ -1179,6 +1181,7 @@ async def test_partial_poll_preserves_fresh_plant_and_recovers_same_entities(
     zone_errors.clear()
     await coordinator.async_refresh()
     assert coordinator.data.unavailable_zones == ()
+    assert caplog.text.count("Galevo zone reads recovered") == 1
     assert coordinator.last_successful_update == coordinator.data.captured_at > timestamp
     assert coordinator.update_interval == timedelta(hours=1)
     assert float(hass.states.get(flow).state) == 30
@@ -1789,7 +1792,7 @@ async def test_read_only_target_timer_independent_of_period_entity(hass, galevo_
     coordinator = entry.runtime_data
     snapshot = coordinator.data
     last = coordinator.last_successful_update
-    sequence = coordinator.em20_status_sequence
+    sequence = coordinator._flow_sequence
     api.reset_mock()
     for instant, expected in (
         ("2026-12-07T04:44:59Z", 40),
@@ -1803,7 +1806,7 @@ async def test_read_only_target_timer_independent_of_period_entity(hass, galevo_
         assert float(hass.states.get(static).state) == 53
         assert coordinator.data is snapshot
         assert coordinator.last_successful_update == last
-        assert coordinator.em20_status_sequence == sequence
+        assert coordinator._flow_sequence == sequence
         assert coordinator._dhw_transition_unsub is not None
         assert not api.method_calls
     assert await hass.config_entries.async_unload(entry.entry_id)

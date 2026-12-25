@@ -1,4 +1,4 @@
-# ELCO Aerotop — agent working rules
+# ELCO Heat Pumps — agent working rules
 
 Custom Home Assistant integration for ELCO/Ariston Remocon.net gateways
 (Galevo and BSB controller families). The project is open source.
@@ -37,7 +37,7 @@ Custom Home Assistant integration for ELCO/Ariston Remocon.net gateways
 ## Release notes
 
 - Use a short, descriptive GitHub release title such as `Fix Remocon gateway ID handling`.
-  Put the version in the tag. HACS already puts that tag before the release title.
+  Put the version in the tag. The Marketplace already puts that tag before the release title.
 - Start the notes with the changes. Add a heading when it helps readers find a distinct section.
 
 ## Verification

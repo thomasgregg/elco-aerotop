@@ -1,6 +1,15 @@
 # Changelog
 
-All notable changes to ELCO Aerotop for Home Assistant are documented here.
+All notable changes to ELCO Heat Pumps for Home Assistant are documented here.
+
+## 0.5.18
+
+- **ELCO Heat Pumps** supports AEROTOP, AQUATOP and hybrid systems through compatible BSB and Galevo gateways. Find the integration in the Marketplace and add the **ELCO Heat Pump** dashboard card.
+- View **Tank charge mode** on supported Galevo hybrids and choose Standard, Heat pump only or Fast when the gateway allows changes. Fast affects how the next demand is met. It stays selected until changed. Thanks to the [field tester for #52](https://github.com/thomasgregg/elco-aerotop/issues/52#issuecomment-8068806743) for verifying both the portal and Home Assistant.
+- Show **Charging (estimated)** automatically on Galevo EM20 systems with matching flow and setpoint readings. Manual sensor settings are respected.
+- Refresh confirmed BSB measurements at the configured interval. Hourly and daily readings follow independent schedules per gateway. **Refresh** checks supported settings without forcing annual reports.
+- Keep command timings out of debug logs. Tank charge mode diagnostics explain blocked controls without exporting raw flags or value types.
+- Find setup, polling options and refresh timing together in the [README](README.md#options-and-data-updates), with [six guides](README.md#documentation) for more detail.
 
 ## 0.5.18b7
 

@@ -1,4 +1,4 @@
-"""Config flow for ELCO Aerotop."""
+"""Config flow for ELCO Heat Pumps."""
 
 from __future__ import annotations
 
@@ -34,6 +34,7 @@ from .const import (
     CONFIG_ENTRY_MINOR_VERSION,
     DEFAULT_BASE_URL,
     DEFAULT_SCAN_INTERVAL,
+    DEVICE_NAME,
     DOMAIN,
     MIN_SCAN_INTERVAL,
     SYSTEM_TYPE_BSB,
@@ -77,7 +78,7 @@ def _plant_label(gateway_id: str, plant: dict[str, Any]) -> str:
 
 
 class ElcoAerotopConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Handle configuration for ELCO Aerotop."""
+    """Handle configuration for ELCO Heat Pumps."""
 
     VERSION = 1
     MINOR_VERSION = CONFIG_ENTRY_MINOR_VERSION
@@ -175,8 +176,8 @@ class ElcoAerotopConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         except (ElcoConnectionError, ElcoResponseError) as err:
             _LOGGER.debug("Unable to connect to Remocon during setup: %s", type(err).__name__)
             return {"base": "cannot_connect"}
-        except Exception:  # noqa: BLE001 - config flows must turn unknown API errors into UI errors
-            _LOGGER.exception("Unexpected error while validating the Remocon connection")
+        except Exception as err:  # noqa: BLE001 - keep exception details out of setup logs
+            _LOGGER.error("Unexpected Remocon setup failure (%s)", type(err).__name__)
             return {"base": "unknown"}
         return {}
 
@@ -191,7 +192,7 @@ class ElcoAerotopConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(user_input[CONF_GATEWAY_ID])
         self._abort_if_unique_id_configured()
         return self.async_create_entry(
-            title=f"ELCO Aerotop {name or user_input[CONF_GATEWAY_ID]}",
+            title=f"{DEVICE_NAME} {name or user_input[CONF_GATEWAY_ID]}",
             data=user_input,
         )
 
@@ -224,8 +225,8 @@ class ElcoAerotopConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             except (ElcoConnectionError, ElcoResponseError) as err:
                 _LOGGER.debug("Unable to connect to Remocon during setup: %s", type(err).__name__)
                 errors["base"] = "cannot_connect"
-            except Exception:  # noqa: BLE001 - config flows must turn unknown API errors into UI errors
-                _LOGGER.exception("Unexpected error while validating the Remocon connection")
+            except Exception as err:  # noqa: BLE001 - keep exception details out of setup logs
+                _LOGGER.error("Unexpected Remocon setup failure (%s)", type(err).__name__)
                 errors["base"] = "unknown"
             else:
                 configured = self._configured_gateway_ids()

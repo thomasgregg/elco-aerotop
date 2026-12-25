@@ -2,16 +2,12 @@
 
 ## Add the Flow card
 
-Install or update ELCO Aerotop, restart Home Assistant, then reload the dashboard.
-Choose **Edit dashboard → Add card → ELCO Heat Pump**. Select the ELCO device if
+After [installing ELCO Heat Pumps](../README.md#installation), choose
+**Edit dashboard → Add card → ELCO Heat Pump**. Select the ELCO device if
 you have multiple gateways and choose the heating circuit if more than one is available.
 The editor matches entities for that device and circuit automatically. Under **Equipment to show**,
 choose the full diagram, heating only or hot water only. **Automatic** follows the Home
 Assistant light or dark theme. The card works without a separate dashboard resource or YAML.
-
-**Upgrading from 0.5.16b2–b4 only.** If you assigned external electricity meters in those
-builds, remove `meterPower` and `meterEnergy` from the card’s `entities` mapping.
-The card no longer accepts those keys. Meter entities and Energy statistics are unaffected.
 
 The card, editor and dialogs follow each viewer’s Home Assistant profile language. French regional profiles such as `fr-FR` and `fr-CH` use the French labels. Unsupported languages fall back to English. The temperature unit and number format follow your Home Assistant settings.
 
@@ -46,7 +42,7 @@ The editor’s **Show target temperatures** switch controls all target rows. Und
 
 On the **Heat pump** panel, Supply and Return are generator measurements. ΔT is their difference and needs both readings. After startup, the **Updated** time can appear before these measurements arrive. BSB gateways publish the heat-pump and maintenance readings as each request finishes. A controller can mark its heat-pump target out of service while idle. In that case the target shows **N/A** even when Supply and Return have temperatures.
 
-On upgrade, an old BSB placeholder can still appear in Home Assistant’s entity registry. The card leaves it blank in automatic mode until the gateway confirms support for that reading. Discovery uses the gateway response on normal polls and has no time limit for **N/A**.
+On BSB gateways, automatic matching leaves a reading blank until the gateway confirms support. The integration checks on each regular poll, even if the gateway keeps returning **N/A**.
 
 ### Colors and operating states
 
@@ -75,7 +71,7 @@ With current, consistent readings, normal heating operation and **Show expected 
 
 **Circuit and tank status.** The circuit reads **Active** when its activity signal is on. **Demand** means there is a heat request without confirmed circuit activity. **Standby** requires both activity and demand to be off. Other unresolved combinations read **Unknown**. The tank shows **Output on (Q3)**, **Output off (Q3)** or **Output unknown (Q3)** according to the controller’s output command. An unavailable temperature reads **N/A**.
 
-**Galevo EM20 charging estimate.** To use it, enable **Estimated DHW charging** on the ELCO device in Home Assistant. The card automatically selects it when the device has no enabled Q3 entity. The tank reads **Charging (estimated)**, **Idle (estimated)** or **Unknown (estimated)**. The source also appears under **Operating status sources** in the editor. An explicit selection takes priority. Clearing it restores automatic matching. If the selected source temporarily goes unavailable, the card keeps that source, shows its unknown status and clears the connecting pipes. The weekly Comfort/Reduced period does not indicate charging.
+**Galevo EM20 charging estimate.** The integration enables [Estimated DHW charging](entities.md#default-flow-estimate) by default when the required readings are available. The card automatically selects it if the same device has no enabled Q3 entity. The tank reads **Charging (estimated)**, **Idle (estimated)** or **Unknown (estimated)**. The source also appears under **Operating status sources** in the editor. An explicit selection takes priority. Clearing it restores automatic matching. If the selected source temporarily goes unavailable, the card keeps that source, shows its unknown status and clears the connecting pipes. The weekly Comfort/Reduced period does not indicate charging.
 
 When the card uses the charging estimate, all route arrows require a recognized heating mode. On an EM20, the pump may still run during `timeguard` or `standby`. The running signal alone cannot identify the destination. The card keeps the pump and coil indications visible and leaves the connecting pipes gray in these modes or when the operating mode is missing. A controller with a direct Q3 output can still show a route without a separate mode sensor.
 
@@ -83,11 +79,11 @@ When the card uses the charging estimate, all route arrows require a recognized 
 
 Leave **Prefer hot water during estimated charging** off unless your installer or hydraulic diagram confirms that the valve diverts heat to the tank during charging. With it on, the connecting arrows point to the tank when the pump is running, the circuit is active and the charging estimate is on. The circuit still reads **Active** and the tank still says **Charging (estimated)**. The setting affects only the diagram.
 
-Enable **Estimated DHW charging** on a Galevo EM20 device first. The switch appears under **Diagram appearance** when the card can match the estimate, heat pump mode, running state, heating activity and update timestamp to the same device without an enabled Q3. The YAML option is `dhw_priority: true`. Selecting a different device in the editor clears it.
+On Galevo EM20, the switch appears under **Diagram appearance** when the card can match the estimate, heat pump mode, running state, heating activity and update timestamp to the same device without an enabled Q3. The YAML option is `dhw_priority: true`. Selecting a different device in the editor clears it.
 
-If the switch is missing after an upgrade, check **Operating status sources** for disabled sensors or overrides from another device. The card and editor share one Home Assistant lookup. If the registry returns an incomplete list, they retry after one second. If it stays incomplete, the card shows a mapping error and retries on a dashboard update after 30 seconds. This does not poll Remocon.
+If the switch is missing, check **Operating status sources** for disabled sensors or overrides from another device. The card and editor share one Home Assistant lookup. If the registry returns an incomplete list, they retry after one second. If it stays incomplete, the card shows a mapping error and retries on a dashboard update after 30 seconds. This does not poll Remocon.
 
-If all required sources are present, open the dashboard in a fresh tab after the Home Assistant restart. Check **Settings → Dashboards → Resources** for an old manual copy of the card. The first copy loaded in a tab defines its editor for that tab. Keep your existing card and its settings.
+If all required sources are present, open the dashboard in a fresh tab. Check **Settings → Dashboards → Resources** for a duplicate copy of the card. The first copy loaded in a tab defines its editor.
 
 The extra arrow requires a heating mode and a successful update within 150 minutes or the configured maximum age if shorter. It disappears when that time expires. Missing or conflicting inputs, a reported fault, cooling or defrost prevent the extra arrow.
 
@@ -134,7 +130,3 @@ On a **Sections** dashboard, the recommended size is **Full width × Fit to cont
 Under **Temperature sources** or **Operating status sources**, select an entity to override an automatic match. Clear that field to restore automatic matching. **Show last updated** displays the integration’s last successful update. To enable **Stale** detection, separately select **Last successful sample timestamp** under **Operating status sources**, then set **Maximum reading age** to allow for your polling interval. The default is 150 minutes.
 
 For a missing or unexpected reading, expand its source section to inspect the matched entity and its value. When using estimated charging, check **Heat pump operating mode** if the pump runs but no arrows appear.
-
-## Migrate from the manual preview
-
-Update ELCO Aerotop in Marketplace, restart Home Assistant, then reload the dashboard. Under **Settings → Dashboards → Resources**, remove only the manual ELCO Flow card resource you previously added. Reload the dashboard again. Your existing card keeps its device, circuit, entity overrides and display settings. Future card updates come with the integration.

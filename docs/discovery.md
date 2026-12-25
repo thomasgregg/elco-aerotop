@@ -1,6 +1,6 @@
 # Gateway discovery and anonymized fixtures
 
-ELCO Aerotop discovers BSB and Galevo gateways through Remocon's JSON API. It combines each
+The integration discovers BSB and Galevo gateways through Remocon's JSON API. It combines each
 gateway's feature flags with the values it returns. Each gateway has its own Home Assistant
 entry, session, and coordinator, including when two gateways share a Remocon account.
 Available entities can vary by controller, firmware, and installed options. Registered
@@ -19,7 +19,7 @@ raw snapshots, program times and the former `response_schema` inventory are omit
 | Controller health | Line 7000 maintenance, automated monitoring and boiler details | Menu readings and bus inventory |
 | Energy | Controller totals, counters and annual records where supported | Consumption series and previous-year web metering where supported |
 
-### Refresh timing
+## Refresh timing
 
 Each gateway has a single Home Assistant polling coordinator. The first successful poll
 starts all supported groups. After setup the coordinator checks elapsed time on each poll.
@@ -41,12 +41,38 @@ separate raw diagnostic lines follow the settings schedule.
 
 - **Refresh** on the device also requests the BSB circuit and holiday settings or the Galevo
   tank charge mode and DHW program. It does not force the annual reports or feature inventory.
-- A successful write checks the affected values immediately. Existing gateway and endpoint
-  backoff still applies. An interrupted background pass can retry on the next hourly cycle.
+- A command requests a [readback of the affected setting](protocol.md#how-changes-are-verified).
+  The scope depends on the control. A tank charge mode change reads just that menu parameter.
+  Remocon can delay further requests. An interrupted daily pass can retry on the next hourly cycle.
 - The weekly program changes the active period locally at each boundary. No cloud call is
   needed for that transition. Schedule-aware edits still verify the program before writing.
 - A batch keeps its last result between scheduled reads. A new response replaces the requested
   group, so omitted readings cannot be mistaken for fresh data. Other groups keep their values.
+
+### Availability and recovery
+
+Home Assistant publishes plant and zone readings together. Optional groups can finish later.
+An unsupported reading stays absent. A supported reading can become unavailable and recover
+under the same entity ID. See [entity availability](entities.md#why-an-expected-entity-may-be-absent-or-unavailable)
+for permissions, disabled entities and seasonal controls.
+
+| What happened | What to expect |
+|---|---|
+| One Galevo zone fails during a regular poll | That zone becomes unavailable. Fresh plant data and healthy zones remain available. |
+| A BSB zone fails | The whole requested snapshot fails. Commands on either family also require every requested zone to respond. |
+| The plant header is missing | Plant status and gateway connectivity are unknown. The controller error list is checked independently. |
+| The error list is missing | The error count and problem sensor are unavailable. An empty list means zero errors and turns the problem sensor off. |
+| A live measurement is missing | Only affected readings lose their value. A valid primary circuit flow temperature can still supply the reading if the EM20 fallback is missing. |
+
+**Last successful update** records the last complete plant and zone refresh, even if the
+values stayed the same or an optional health check failed. A partial Galevo poll, a
+hot-water-only read or a tank charge mode check leaves that timestamp unchanged.
+
+After a temporary core failure or partial Galevo poll, the next attempts are scheduled
+after 60 seconds, 5 minutes and 15 minutes, then at the normal interval. Each wait is capped
+at the configured interval. A complete refresh resets the sequence. A server-requested
+pause takes precedence, including for manual refreshes. If Remocon rejects renewed
+credentials, Home Assistant asks you to sign in again. See [request and retry limits](protocol.md#request-and-retry-limits).
 
 ### Hybrid tank charge mode
 
@@ -72,15 +98,11 @@ finish. Download diagnostics and look under `data.discovery.plant_menu.tank_char
 The integration reuses the cached menu reading. Share only this section when reporting
 a problem.
 
-- `read_only` reflects the integration's decision. `write_blockers` lists each
-  failed check. An empty list means the reading passed the permission and format checks.
-- `permission_flags` includes the known flags present in the response. A missing
-  `readOnly` is different from an explicit `null`. Unexpected flag values are
-  represented by their type to keep the contents private.
-- `value_type` distinguishes integer, float and string inputs even when the displayed
-  mode is identical. A numeric `0.0` is accepted as Standard when the gateway offers
-  it and permits changes. The string `"0.0"` remains readable but fails the
-  `noncanonical_value` check for sending a change.
+The report includes the current `value`, allowed `options` and `read_only` status.
+If the dropdown is blocked, `write_blockers` lists the failed checks. For example,
+`readOnly_missing` means the gateway did not explicitly report permission, and
+`noncanonical_value` means the code is readable but cannot be sent safely.
+The report omits raw menu fields, permission flags and value types.
 
 ### Schedule checks
 
@@ -136,8 +158,8 @@ Galevo publishes its other optional data before attempting web metering. This da
 the gateway's current heating and hot-water readings.
 
 The export includes only selected technical fields. It masks configured credentials and
-identifiers in strings and limits long arrays to 100 items. Earlier downloads and logs are
-unaffected. Review them separately before sharing.
+identifiers in strings and limits long arrays to 100 items. Review diagnostic files and
+logs separately before sharing.
 
 ## Adding a reading
 
@@ -159,7 +181,7 @@ unaffected. Review them separately before sharing.
 ## Contributing a gateway fixture
 
 1. Install a version that supports your controller family and restart Home Assistant.
-2. Open **Settings → Devices & services → ELCO Aerotop → device**.
+2. Open **Settings → Devices & services → ELCO Heat Pumps → device**.
 3. Select **Download diagnostics**.
 4. Open the JSON file locally and inspect it for anything you do not want to share.
 5. Attach the inspected file to a private development conversation or a GitHub issue.

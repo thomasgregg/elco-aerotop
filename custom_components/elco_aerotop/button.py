@@ -1,4 +1,4 @@
-"""Refresh and holiday buttons for ELCO Aerotop."""
+"""Refresh and holiday buttons for ELCO Heat Pumps."""
 
 from __future__ import annotations
 

@@ -573,20 +573,11 @@ _MENU_WRITE_FLAGS = {
 }
 
 
-def _menu_value_type(value: Any) -> str:
-    """Describe a JSON value without retaining its contents or vendor-specific names."""
-    return {str: "string", int: "integer", float: "float", list: "array", dict: "object"}.get(
-        type(value), "other"
-    )
-
-
 @dataclass(frozen=True, slots=True)
 class PlantMenuMode(SelectVariable):
-    """Keep the R2 prevValue and the original diagnostic type separately."""
+    """Keep the R2 prevValue for writes and explain unavailable controls."""
 
     raw_value: str | int | None = None
-    value_type: str = "missing"
-    permission_flags: tuple[tuple[str, bool | str | None], ...] = ()
     write_blockers: tuple[str, ...] = ()
 
     def validate_change(self, value: int) -> None:
@@ -615,7 +606,6 @@ def plant_menu_select(item: dict[str, Any], states: dict[int, str]) -> PlantMenu
         return None
     raw = item["value"]
     # Derive diagnostics and the write decision from the same checks. Never cache the row.
-    flags: list[tuple[str, bool | str | None]] = []
     blockers: list[str] = []
     for name, expected in _MENU_WRITE_FLAGS.items():
         if name not in item:
@@ -623,8 +613,6 @@ def plant_menu_select(item: dict[str, Any], states: dict[int, str]) -> PlantMenu
                 blockers.append("readOnly_missing")
             continue
         flag = item[name]
-        safe_flag = flag if flag is None or isinstance(flag, bool) else _menu_value_type(flag)
-        flags.append((name, safe_flag))
         if flag is not expected:
             blockers.append(f"{name}_must_be_{str(expected).lower()}")
     # The portal sends numeric prevValue as an integer, even when Refresh returns
@@ -639,8 +627,6 @@ def plant_menu_select(item: dict[str, Any], states: dict[int, str]) -> PlantMenu
         options=tuple(options.values()),
         read_only=bool(blockers),
         raw_value=None if blockers else previous,
-        value_type=_menu_value_type(raw),
-        permission_flags=tuple(flags),
         write_blockers=tuple(blockers),
     )
 

@@ -1,4 +1,4 @@
-"""Writable current-holiday end dates for ELCO Aerotop."""
+"""Writable current-holiday end dates for ELCO Heat Pumps."""
 
 from __future__ import annotations
 

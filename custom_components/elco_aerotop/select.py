@@ -1,4 +1,4 @@
-"""Writable modes for ELCO Aerotop."""
+"""Writable modes for ELCO Heat Pumps."""
 
 from __future__ import annotations
 

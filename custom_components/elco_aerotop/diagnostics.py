@@ -1,4 +1,4 @@
-"""Diagnostics for ELCO Aerotop."""
+"""Diagnostics for ELCO Heat Pumps."""
 
 from __future__ import annotations
 
@@ -108,12 +108,8 @@ def _select(value: SelectVariable) -> dict:
         "read_only": value.read_only,
         "options": [option.value for option in value.options],
     }
-    if isinstance(value, PlantMenuMode):
-        result.update(
-            value_type=value.value_type,
-            permission_flags=dict(value.permission_flags),
-            write_blockers=list(value.write_blockers),
-        )
+    if isinstance(value, PlantMenuMode) and value.write_blockers:
+        result["write_blockers"] = list(value.write_blockers)
     return result
 
 

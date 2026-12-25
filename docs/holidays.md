@@ -134,7 +134,7 @@ and date before running it. The same controller validation and write-safety poli
 
 The following view reproduces the test dashboard with built-in Home Assistant cards only. It uses
 a Sections view, Tile cards, a Button card with confirmation, and the standard Calendar card. It
-does not require HACS cards, templates, CSS, or custom JavaScript.
+does not require custom cards, templates, CSS, or JavaScript.
 
 Create a new dashboard or view in the Home Assistant dashboard editor, then reproduce these cards
 in the visual editor or use this as a raw-configuration model. Replace every

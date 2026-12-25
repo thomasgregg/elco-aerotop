@@ -165,7 +165,7 @@ test("renamed entities, zone isolation, optional overrides and controller family
   assert.equal(api.resolveSources(rows,{},1).thermostat,undefined);
   assert.equal(api.resolveSources(rows,{entities:{hkTarget:"sensor.manual_target"}},2).hkTarget.id,"sensor.manual_target");
 });
-test("hot-water estimate is opt-in, follows renamed entities and never replaces an unavailable Q3",async()=>{
+test("hot-water estimate matches automatically, respects disabled entities and never replaces an unavailable Q3",async()=>{
   const card=makeCard();
   const editor=Object.create(api.ElcoHeatPumpEditor.prototype);
   Object.assign(editor,{form:{},isConnected:true});
@@ -192,9 +192,11 @@ test("hot-water estimate is opt-in, follows renamed entities and never replaces 
     assert.equal(card.fields.tank.textContent,label);
     assert.equal(card.board.dataset.route,route);
   };
-  await render([run,heat,{...estimate,disabled_by:"integration"}]);
-  expectTank("Output unknown (Q3)","none");
-  assert.equal(card._sources.q3,undefined);
+  for(const disabled_by of ["integration","user","device","config_entry"]){
+    await render([run,heat,{...estimate,disabled_by}]);
+    expectTank("Output unknown (Q3)","none");
+    assert.equal(card._sources.q3,undefined);
+  }
   await render([run,heat,estimate]);
   for(const [language,on,off,unknown,source] of [
     ["en","Charging (estimated)","Idle (estimated)","Unknown (estimated)","Estimated hot-water charging"],

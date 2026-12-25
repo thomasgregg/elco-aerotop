@@ -1,5 +1,5 @@
 {
-  "title": "ELCO Aerotop",
+  "title": "ELCO Heat Pumps",
   "common": {
     "holiday": "Vacances chauffage",
     "holiday_reduced": "Vacances chauffage (réduit)",
@@ -63,7 +63,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Options d’ELCO Aerotop",
+        "title": "Options d’ELCO Heat Pumps",
         "data": {
           "scan_interval": "Intervalle d’interrogation en secondes",
           "tank_charging": "Estimer la charge ECS à partir des températures du ballon et du départ (expérimental)",
