@@ -41,8 +41,11 @@ Custom Home Assistant integration for ELCO/Ariston Remocon.net gateways
 - Start the notes with the changes. Add a heading when it helps readers find a distinct section.
 - Write concise, professional notes for both stable releases and prereleases. Explain the
   user-visible impact and any action needed. Keep testing instructions specific to the release.
-- End every release with a short, courteous request for a GitHub star. For example,
-  “If ELCO Heat Pumps is useful to you, please consider [starring the project on GitHub](https://github.com/thomasgregg/elco-aerotop).”
+- Close every release with a horizontal rule and a brief thank-you specific to the release.
+  Thank beta testers for their feedback or acknowledge contributions to a stable release.
+  Give the star request its own final paragraph and explain who it helps.
+
+  ⭐ **[Star ELCO Heat Pumps on GitHub](https://github.com/thomasgregg/elco-aerotop)** to help other ELCO owners discover the integration.
 
 ## Verification
 
