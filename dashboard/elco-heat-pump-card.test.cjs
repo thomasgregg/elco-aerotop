@@ -180,7 +180,9 @@ test("hot-water estimate matches automatically, respects disabled entities and n
   hass.states[heat.entity_id]=state("off");
   hass.states[estimate.entity_id]=state("on",{friendly_name:"Tank signal"});
   async function render(rows,entities={}) {
-    hass.entities=Object.fromEntries([...rows,mode].map(entry=>[entry.entity_id,entry]));
+    const tankMode={...row("setting","tank_charge_mode"),entity_id:"sensor.setting"};
+    hass.states[tankMode.entity_id]=state("fast");
+    hass.entities=Object.fromEntries([...rows,mode,tankMode].map(entry=>[entry.entity_id,entry]));
     for (const view of [card,editor]) {
       view.setConfig({device_id:"example",entities});
       view.hass=hass;
@@ -194,7 +196,7 @@ test("hot-water estimate matches automatically, respects disabled entities and n
   };
   for(const disabled_by of ["integration","user","device","config_entry"]){
     await render([run,heat,{...estimate,disabled_by}]);
-    expectTank("Output unknown (Q3)","none");
+    expectTank("Fast","none");
     assert.equal(card._sources.q3,undefined);
   }
   await render([run,heat,estimate]);
@@ -236,6 +238,72 @@ test("hot-water estimate matches automatically, respects disabled entities and n
   await render([run,heat,estimate],{q3:"binary_sensor.custom"});
   expectTank("Output unknown (Q3)","none");
 });
+test("hybrid tank modes follow the device and permissions without indicating charging",async()=>{
+  const card=makeCard(),attrs=new Map();
+  const field=card.fields.tank={...mockVisibilityElement({}),
+    setAttribute(k,v){attrs.set(k,v)},
+    hasAttribute(k){return k==="data-entity"?Boolean(this.dataset.entity):attrs.has(k)},
+    removeAttribute(k){attrs.delete(k);if(k==="tabindex")delete this.tabIndex},
+  };
+  const row=(entity_id,key="tank_charge_mode")=>({entity_id,unique_id:"EXAMPLE_"+key,platform:"elco_aerotop",device_id:"example"});
+  const sensor=row("sensor.renamed"),select=row("select.renamed");
+  const run=row("binary_sensor.running","heat_pump_running"),heat=row("binary_sensor.circuit","zone_1_heating_active");
+  let requests=0;
+  const hass={states:{},entities:{},connection:{connected:true},callWS:async()=>{requests++;return hass.entities}};
+  hass.states[run.entity_id]=state("on");
+  hass.states[heat.entity_id]=state("off");
+  const options=["standard","heat_pump_only","fast"];
+  const setMode=(reading,control)=>{
+    hass.states[sensor.entity_id]=reading;
+    hass.states[select.entity_id]=control;
+    card.hass=hass;
+  };
+  const render=async(...rows)=>{
+    hass.entities=Object.fromEntries([run,heat,...rows].map(entry=>[entry.entity_id,entry]));
+    card.hass=hass;
+    await card._record.promise;
+  };
+  const check=(text,writable=false)=>{
+    assert.equal(field.textContent,text);
+    assert.equal(field.dataset.entity,writable?select.entity_id:undefined);
+    assert.equal(field.tabIndex,writable?0:undefined);
+    assert.equal(attrs.get("role"),writable?"button":undefined);
+    assert.equal(attrs.has("aria-label"),writable);
+    assert.equal(field.classList.contains("active"),false);
+    assert.equal(card.board.dataset.route,"none");
+    assert.equal(card.board.dataset.q3,"false");
+  };
+  card.setConfig({device_id:"example"});
+  await render(sensor,select);
+  for(const language of ["en","de-AT","fr-CH","es"]){
+    hass.language=language;
+    const lang=language==="es"?"en":language.slice(0,2);
+    const translations=JSON.parse(fs.readFileSync(path.join(__dirname,"../custom_components/elco_aerotop/translations/"+lang+".json"),"utf8"));
+    for (const mode of options){
+      setMode(state(mode),state(mode,{options}));
+      check(translations.entity.sensor.tank_charge_mode.state[mode],true);
+    }
+  }
+  assert.equal(requests,1);
+  hass.language="en";
+  for(const unusable of [undefined,state("unavailable"),state("fast",{restored:true,options}),state("fast"),state("fast",{options:["standard"]}),state("standard",{options})]){
+    setMode(state("fast"),unusable);check("Fast");
+  }
+  for(const value of [state("unknown"),state("unavailable"),state("fast",{restored:true}),state("unsupported")]){
+    setMode(value,state("unavailable"));check("Unknown");
+  }
+  setMode(state("fast"),state("fast",{options}));check("Fast",true);
+  hass.connection.connected=false;card.hass=hass;check("Offline");
+  hass.connection.connected=true;
+  card.setConfig({device_id:"example",entities:{freshness:"sensor.timestamp"}});check("Stale");
+  card.setConfig({device_id:"example"});check("Fast",true);
+  await render(sensor);check("Fast");
+  await render({...sensor,disabled_by:"user"},select);check("Fast",true);
+  await render({...sensor,device_id:"other"},{...select,platform:"other"});
+  check("\u00a0");assert.equal(field.classList.contains("sourceless"),true);
+  await render(sensor,select);check("Fast",true);
+  assert.equal(field.classList.contains("sourceless"),false);
+});
 test("readings without a matching entity turn invisible while mapped ones stay visible",async()=>{
   const card=makeCard();
   // A Galevo-like device: flow and circuit temperatures exist, the heat-pump
@@ -265,6 +333,84 @@ test("readings without a matching entity turn invisible while mapped ones stay v
   assert.equal(byKey.circuit.classList.contains("sourceless"),false);
   // The temperature difference hides when either side is unassigned.
   assert.equal(byKey.spread.hidden,true);
+});
+test("only confirmed circuit standby blanks the supply target and keeps its space",async()=>{
+  const card=makeCard();
+  const entities={heat:"binary_sensor.active",request:"binary_sensor.request",hkTarget:"sensor.target",
+    circuit:"sensor.flow",roomTarget:"sensor.room",wpTarget:"sensor.pump",waterTarget:"sensor.tank",
+    run:"binary_sensor.running",q3:"binary_sensor.output",mode:"sensor.mode"};
+  const states=Object.fromEntries(Object.values(entities).map(id=>[id,state("21")]));
+  states[entities.hkTarget]=state("58");
+  states[entities.mode]=state("heating");
+  states[entities.run]=state("on");
+  states[entities.q3]=state("on");
+  const registry={[entities.heat]:{entity_id:entities.heat,unique_id:"example_zone_1_heating_active",
+    platform:"elco_aerotop",device_id:"example"}};
+  const hass={states,entities:registry,connection:{connected:true},callWS:async()=>registry};
+  const rows=["hkTarget","roomTarget","wpTarget","waterTarget","circuit"].map(source=>
+    mockVisibilityElement({source,option:source==="circuit"?undefined:"targets"}));
+  card.visibility=rows;
+  card.setConfig({device_id:"example",entities});card.hass=hass;
+  await card._record.promise;
+  function check(heat,request,blank){
+    states[entities.heat]=heat;
+    states[entities.request]=request;
+    card.hass=hass;
+    assert.equal(rows[0].classList.contains("sourceless"),blank);
+    for(const row of rows.slice(1))assert.equal(row.classList.contains("sourceless"),false);
+    for(const row of rows)assert.equal(row.hidden,false);
+  }
+  const off=()=>state("off");
+  check(off(),off(),true);
+  assert.equal(card.board.dataset.route,"tank");
+  for(const signal of [state("on"),state("unknown"),state("unavailable"),state("2"),state("off",{restored:true}),undefined]){
+    check(signal,off(),false);
+    check(off(),signal,false);
+  }
+  check(off(),off(),true);
+  for(const mode of ["cooling","defrost","system_fail"]){
+    states[entities.mode]=state(mode);
+    check(off(),off(),false);
+  }
+  states[entities.mode]=state("heating");
+  hass.connection.connected=false;check(off(),off(),false);
+  hass.connection.connected=true;check(off(),off(),true);
+  card.setConfig({device_id:"example",entities:{...entities,freshness:"sensor.stamp"}});
+  states["sensor.stamp"]=state("2000-01-01T00:00:00Z");
+  check(off(),off(),false);
+  card.setConfig({device_id:"example",entities,show_targets:false});
+  assert.equal(rows[0].hidden,true);
+});
+
+test("automatic circuit target follows the selected thermostat and request, not pump activity",async()=>{
+  const card=makeCard();
+  const registry={};
+  const states={};
+  function add(id,key,value){
+    registry[id]={entity_id:id,unique_id:"example_"+key,platform:"elco_aerotop",device_id:"example"};
+    states[id]=value;
+  }
+  add("sensor.flow_target","heating_circuit_flow_setpoint_temperature",state("32"));
+  add("climate.room","zone_1_thermostat",state("auto",{hvac_action:"idle"}));
+  add("binary_sensor.call","zone_1_heat_request",state("off"));
+  add("binary_sensor.other","zone_2_heat_request",state("on"));
+  add("binary_sensor.pump","heat_pump_running",state("off"));
+  const hass={entities:registry,states,connection:{connected:true},callWS:async()=>registry};
+  const target=mockVisibilityElement({source:"hkTarget",option:"targets"});
+  card.visibility=[target];
+  card.setConfig({device_id:"example",zone:1});card.hass=hass;
+  await card._record.promise;
+  const blank=()=>target.classList.contains("sourceless");
+  assert.equal(blank(),true);
+  // HA omits hvac_action when heating is unknown and only cooling reports off.
+  states["climate.room"]=state("auto");card.hass=hass;
+  assert.equal(blank(),false);
+  for(const hvac_action of ["heating","cooling","unknown","idle"]){
+    states["climate.room"]=state("auto",{hvac_action});card.hass=hass;
+    assert.equal(blank(),hvac_action==="idle");
+  }
+  states["binary_sensor.call"]=state("on");card.hass=hass;
+  assert.equal(blank(),false);
 });
 test("legacy circuit placeholders, confirmed outages and editor overrides",async()=>{
   const card=makeCard();
@@ -594,6 +740,51 @@ function priorityFixture(){
   return {now,rows,hass,add,read};
 }
 
+test("a stored Galevo comfort fallback never acquires the Reduced label",async()=>{
+  const {hass,add,rows}=priorityFixture(),card=makeCard();
+  const field=card.fields.roomTarget={...mockVisibilityElement({}),setAttribute(){},hasAttribute:()=>false};
+  add("climate.home","zone_1_thermostat","heat");
+  hass.entities=Object.fromEntries(rows.map(row=>[row.entity_id,row]));
+  hass.states["climate.home"]=state("heat",{temperature:22,temperature_unit:"°C",preset_mode:"eco",elco_target_source:"comfort"});
+  card.setConfig({device_id:"example"});
+  card.hass=hass;
+  await card._record.promise;
+  assert.match(field.textContent,/^Comfort 22\.0/);
+  add("sensor.desired","zone_1_desired_temperature","17");
+  hass.states["sensor.desired"]=state("17",{unit_of_measurement:"°C"});
+  hass.entities=Object.fromEntries(rows.map(row=>[row.entity_id,row]));
+  card.hass=hass;
+  await card._record.promise;
+  assert.match(field.textContent,/17\.0.*Reduced$/);
+});
+
+test("estimated routes respect controller errors and the age of the last poll",()=>{
+  for(const [heat,tank,route] of [["off","on","tank"],["on","off","heat"]]){
+    const {hass,read,now,rows}=priorityFixture();
+    hass.states["binary_sensor.zone"]=state(heat);
+    hass.states["binary_sensor.tank"]=state(tank);
+    assert.equal(read().route,route);
+    hass.states["binary_sensor.fault"]=state("on");
+    assert.equal(read().route,"none");
+    assert.equal(read().running,true);
+    hass.states["binary_sensor.fault"]=state("off");
+    assert.equal(read({},now+150*60000+1).route,"none");
+    hass.states["sensor.last"]=state(new Date(now).toISOString(),{poll_interval_seconds:300});
+    assert.equal(read({},now+5*60000).route,route);
+    assert.equal(read({},now+15*60000).route,"none");
+    hass.states["sensor.last"]=state(new Date(now+3600000).toISOString());
+    assert.equal(read().route,"none");
+    assert.equal(read({entities:{freshness:"sensor.last"}}).stop,"stale");
+    for(const bad of [state("unavailable"),state(new Date(now).toISOString(),{restored:true})]){
+      hass.states["sensor.last"]=bad;
+      assert.equal(read().route,"none");
+    }
+    rows.find(row=>row.entity_id==="binary_sensor.tank").unique_id="TEST_dhw_output_active";
+    hass.states["binary_sensor.fault"]=state("on");
+    assert.equal(read().route,route);
+  }
+});
+
 test("estimated charging needs a known heating mode for every route, even with priority off",()=>{
   for(const [heat,tank,expected] of [["on","off","heat"],["off","on","tank"],["on","on","tank"]]){
     const {hass,rows,read}=priorityFixture();
@@ -875,14 +1066,15 @@ test("priority editor appears only on a capable device and clears when switching
   assert.equal(visible(),false);
 });
 
-test("priority arrow expires without another HA event, even when the header is hidden",async()=>{
+for(const priority of [false,true])test("estimated arrow expires without another HA event, priority="+priority,async()=>{
   const {hass,now}=priorityFixture();
+  if(!priority)hass.states["binary_sensor.zone"]=state("off");
   const card=makeCard();
   let callback,delay;
   env.setTimeout=(fn,ms)=>{callback=fn;delay=ms;return 0};
   env.Date=class extends Date {static now(){return now}};
   try{
-    card.setConfig({device_id:"example",dhw_priority:true,show_updated:false});
+    card.setConfig({device_id:"example",dhw_priority:priority,show_updated:false});
     card.hass=hass;
     await card._record.promise;
     assert.equal(card.board.dataset.route,"tank");

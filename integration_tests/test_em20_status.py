@@ -330,6 +330,33 @@ async def test_em20_status_task_is_drained_during_unload(hass, em20_fixture):
     assert not coordinator._gateway_lock.locked()
 
 
+async def test_plant_mode_change_expires_old_em20_pair_until_poll(hass, em20_fixture):
+    api, entry, core, menu = em20_fixture
+    core["PlantMode:0"] = _plant_mode()
+    core["ChFlowSetpointTemp:0"] = {"value": 26}
+    menu["348"]["value"] = 50
+    coordinator = await _setup(hass, entry)
+    assert _binary_state(hass, "dhw_charging").state == "on"
+    api.async_get_menu_items.reset_mock()
+
+    def write(mode, *, old_mode):
+        core["PlantMode:0"] = _plant_mode(mode)
+        core["ChFlowSetpointTemp:0"] = {"value": 48}
+        menu["340"]["value"] = 1
+        menu["348"]["value"] = 25
+
+    api.async_set_galevo_plant_mode.side_effect = write
+    await coordinator.async_set_plant_mode(0)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    api.async_get_menu_items.assert_not_awaited()
+    assert _state(hass, "heat_pump_mode").state == STATE_UNAVAILABLE
+    assert _state(hass, "heat_pump_flow_temperature").state == STATE_UNAVAILABLE
+    assert _binary_state(hass, "dhw_charging").state == STATE_UNAVAILABLE
+    await _refresh(hass, coordinator)
+    assert _state(hass, "heat_pump_mode").state == "standby"
+    assert _binary_state(hass, "dhw_charging").state == "off"
+
+
 async def test_galevo_command_cancels_pending_em20_read(hass, em20_fixture):
     api, entry, core_items, _ = em20_fixture
     core_items["PlantMode:0"] = _plant_mode()

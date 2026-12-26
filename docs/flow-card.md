@@ -21,7 +21,11 @@ To contribute a language, add a file beside `translations/en.json` in the integr
 
 In the screenshot, the compressor is on and the heating circuit is active. The orange supply and turquoise return trace the expected route through the house. The heat pump reports 43.4 °C supply and 35.3 °C return, a difference of 8.1 K. The circuit supply is 43.3 °C. Its room target is 23.0 °C in Automatic mode. The hot-water output (Q3) is off, so the tank coil is gray. The tank is at 47.8 °C with a comfort target of 48.0 °C.
 
-The room target belongs to the selected heating zone. When its thermostat reports a mode, the card shows it beside the temperature, for example **Room target 20.0 °C · Comfort**. The other supported modes are Reduced, Automatic and Protection. The card automatically shows measured circuit supply for the primary circuit. For another zone, you can assign a measured supply sensor in the card editor. On Galevo the card prefers the read-only **Domestic hot water effective target temperature**. For example, the tank target may show 40 °C at night while opening the water heater still shows the editable comfort setting of 53 °C. Use the economy control to change the night setting. When the effective sensor is present but unavailable, the card shows **N/A**. Without that sensor the card uses the stored target, comfort number or water-heater target in that order. Explicit selections always take priority.
+The room target belongs to the selected heating zone. When its thermostat reports a mode, the card shows it beside the temperature, for example **Room target 20.0 °C · Comfort**. The other supported modes are Reduced, Automatic and Protection. If the Galevo desired-temperature sensor is missing, the thermostat provides its stored comfort setpoint. The card labels that value **Comfort** even during a reduced period.
+
+The card automatically shows measured circuit supply for the primary circuit. For another zone, you can assign a measured supply sensor in the card editor.
+
+On Galevo the card prefers the read-only **Domestic hot water effective target temperature**. For example, the tank target may show 40 °C at night while opening the water heater still shows the editable comfort setting of 53 °C. Use the economy control to change the night setting. When the effective sensor is present but unavailable, the card shows **N/A**. Without that sensor the card uses the stored target, comfort number or water-heater target in that order. Explicit selections always take priority.
 
 To edit the same target from the native Galevo water heater, enable
 [schedule-aware editing](entities.md#schedule-aware-hot-water-target-opt-in).
@@ -31,14 +35,18 @@ This setting works independently of the tank priority and charging options.
 
 A reading with no source leaves a blank space so the other values stay in place. For example, a gateway without a return sensor cannot show Return or calculate ΔT. **Heating circuit → Supply** is the measured water temperature. **Supply target** is the water temperature requested for that circuit.
 
-| BSB gateway reports | Heating circuit on the card |
-|---|---|
-| Both supply and target | Both temperatures appear. |
-| Supply only | Supply appears. The target row stays blank. |
-| Target only | Supply stays blank. The target appears when **Show target temperatures** is on. |
-| A confirmed sensor temporarily loses its value | Its row shows **N/A** until a value returns, including after a Home Assistant restart. |
+**Why is Supply target blank?** Some gateways keep reporting a target long after the circuit stops requesting heat. On Galevo and BSB, the card leaves that line blank when heating activity and demand are both explicitly off. The space stays reserved. The measured supply and room target stay in place, and the sensor keeps its reported value for history and automations.
 
-The editor’s **Show target temperatures** switch controls all target rows. Under **Temperature sources**, selecting a sensor assigns it explicitly. Its row shows **N/A** if that sensor has no usable value. Clearing the selection restores automatic matching.
+The target returns when either signal turns on. If heating activity or demand is missing or invalid, the card keeps its usual display. Cooling being off alone cannot confirm standby. The card also keeps its usual display during cooling, defrost, faults and stale or offline periods.
+
+| Heating circuit reading | What the card shows |
+|---|---|
+| Supply target in confirmed standby | A blank line, even if the gateway still sends a value. |
+| A source is missing or has never been confirmed on BSB | A blank space for that reading. Supply and target are matched independently. |
+| A confirmed or manually selected source temporarily has no usable value | **N/A** until a value returns, except for the target hidden in standby. |
+| The circuit requests heat or is heating | Available readings, including the target when **Show target temperatures** is on. |
+
+The editor’s **Show target temperatures** switch controls all target rows. Under **Temperature sources**, selecting a sensor assigns it explicitly. Clearing the selection restores automatic matching.
 
 On the **Heat pump** panel, Supply and Return are generator measurements. ΔT is their difference and needs both readings. After startup, the **Updated** time can appear before these measurements arrive. BSB gateways publish the heat-pump and maintenance readings as each request finishes. A controller can mark its heat-pump target out of service while idle. In that case the target shows **N/A** even when Supply and Return have temperatures.
 
@@ -75,6 +83,20 @@ With current, consistent readings, normal heating operation and **Show expected 
 
 When the card uses the charging estimate, all route arrows require a recognized heating mode. On an EM20, the pump may still run during `timeguard` or `standby`. The running signal alone cannot identify the destination. The card keeps the pump and coil indications visible and leaves the connecting pipes gray in these modes or when the operating mode is missing. A controller with a direct Q3 output can still show a route without a separate mode sensor.
 
+When **Controller error** is on, the card hides inferred EM20 arrows. The running indicator and the tank estimate still reflect their own readings. Direct Q3 systems continue to use their controller signals.
+
+When **Last successful update** is mapped, inferred arrows expire after 2.5 polling intervals, up to 150 minutes. For example, a five-minute interval gives a limit of 12 minutes and 30 seconds. A shorter **Maximum reading age** takes precedence. An unavailable or future update timestamp suppresses these arrows. This check also runs with the header hidden.
+
+### Tank charge mode
+
+On supported Galevo hybrids, **Hot water** shows **Standard**, **Heat pump only** or **Fast** when the card has neither a Q3 source nor a charging estimate. A manually selected status source also takes precedence. If a selected source becomes unavailable, the card keeps its unknown status.
+
+The mode describes how the system will meet a hot-water demand. **Fast** stays selected until changed. It does not mean the tank is charging or the boiler is running. The mode never changes the flow arrows.
+
+Tap the mode to open Home Assistant’s **Tank charge mode** selector. If the gateway only reports the setting or the selector is unavailable, the mode appears as plain text. Tap the **Hot water** heading to open the water heater. If the device has no tank status or mode source, the line stays blank.
+
+**Checking boiler activity.** If the ELCO device exposes [Flame on](entities.md#operational-binary-sensors), compare it with the boiler or Remocon during normal operation. A short burner cycle can fall between hourly polls. Press **Refresh** and wait for the readings to update. The card does not infer a burner start from the selected mode.
+
 ### Hot-water priority
 
 Leave **Prefer hot water during estimated charging** off unless your installer or hydraulic diagram confirms that the valve diverts heat to the tank during charging. With it on, the connecting arrows point to the tank when the pump is running, the circuit is active and the charging estimate is on. The circuit still reads **Active** and the tank still says **Charging (estimated)**. The setting affects only the diagram.
@@ -85,11 +107,11 @@ If the switch is missing, check **Operating status sources** for disabled sensor
 
 If all required sources are present, open the dashboard in a fresh tab. Check **Settings → Dashboards → Resources** for a duplicate copy of the card. The first copy loaded in a tab defines its editor.
 
-The extra arrow requires a heating mode and a successful update within 150 minutes or the configured maximum age if shorter. It disappears when that time expires. Missing or conflicting inputs, a reported fault, cooling or defrost prevent the extra arrow.
+The extra arrow requires a heating mode and a recent successful update within the limit described above. Missing or conflicting inputs, a reported fault, cooling or defrost prevent the extra arrow.
 
 **Special or missing signals.** Cooling, defrost and fault suppress the expected heating route and the house-coil highlight. The hot-water signal can still highlight the tank coil. Either heat pump symbol can animate during cooling or defrost if operation is reported. The symbol is still when the pump is idle or reports a fault. Conflicting compressor and running signals produce **Unknown** in normal operation. An unrecognized controller state or operating mode, or an unknown destination signal, also suppresses the route.
 
-**Offline or stale data.** A disconnected Home Assistant client or an explicitly offline gateway changes the status labels to **Offline**. If a freshness source is configured, an invalid timestamp or one older than the configured maximum (150 minutes by default) gives **Stale**. Both states clear the coils and routes and stop the symbol animation. Disabling animations or enabling reduced motion freezes movement while preserving the operating colors.
+**Offline or stale data.** A disconnected Home Assistant client or an explicitly offline gateway changes the status labels to **Offline**. If a freshness source is configured, an invalid timestamp, one more than a minute in the future or one older than the configured maximum (150 minutes by default) gives **Stale**. Both states clear the coils and routes and stop the symbol animation. Disabling animations or enabling reduced motion freezes movement while preserving the operating colors.
 
 ### Maintenance
 

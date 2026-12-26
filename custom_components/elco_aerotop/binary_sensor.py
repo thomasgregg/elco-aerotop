@@ -42,7 +42,7 @@ def _gateway_online(data: ElcoData) -> bool | None:
     value = header.get("gwOnline", header.get("GwOnline", header.get("online")))
     if isinstance(value, bool):
         return value
-    if isinstance(value, int | float):
+    if isinstance(value, int | float) and value in (0, 1):
         return bool(value)
     if isinstance(value, str):
         normalized = value.strip().casefold()

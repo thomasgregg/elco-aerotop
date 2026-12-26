@@ -284,6 +284,11 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         entry.async_on_unload(self._cancel_dhw_transition_timer)
 
     @property
+    def poll_interval_seconds(self) -> int:
+        """Return the normal cadence, independent of temporary retry intervals."""
+        return self._scan_interval
+
+    @property
     def _has_em20(self) -> bool:
         return (
             self._system_type() == SYSTEM_TYPE_GALEVO
@@ -669,9 +674,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
 
         status: dict[str, str] = {}
         programs, _has_cooling = self._schedule_programs(data)
-        # Match the core read path and entity registration: every family that
-        # is not Galevo follows the BSB protocol, so a missing or unparsable
-        # systemType keeps BSB discovery running instead of dropping it.
+        # Legacy controllers can omit systemType. Malformed codes are rejected
+        # before core discovery.
         is_bsb = self._system_type() != SYSTEM_TYPE_GALEVO
 
         # These cloud JSON reads populate entities during setup. Run them together so
@@ -1300,7 +1304,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         """Only consume a deadline when the managed task actually runs."""
 
         async def run() -> None:
-            self._manual_pending = False
+            if plan.settings:
+                self._manual_pending = False
             completed = await self.async_refresh_deferred_discovery(
                 refresh_core=plan.daily and not initial, plan=plan
             )
@@ -1309,13 +1314,13 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
             if plan.daily:
                 # A global outage must not postpone unfinished settings for a day.
                 self._daily_due = now + (_DAY if completed else _HOUR)
-            # A button press during an hourly-only pass must still fetch settings.
-            if self._manual_pending and not self.unloading:
+            # A press may arrive after settings were already read, including
+            # during the slow daily reports. Coalesce presses per follow-up.
+            while self._manual_pending and not self.unloading and not self._gateway_backoff():
                 self._manual_pending = False
-                if not plan.settings:
-                    await self.async_refresh_deferred_discovery(
-                        plan=_RefreshPlan(hourly=False, daily=False, settings_only=True)
-                    )
+                await self.async_refresh_deferred_discovery(
+                    plan=_RefreshPlan(hourly=False, daily=False, settings_only=True)
+                )
 
         self._start_background_discovery(run)
 
@@ -1596,6 +1601,8 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 self._flow_charging = None
                 self.heat_pump_controller_status = None
                 self.dhw_output_active = None
+            if write_refresh and self._has_em20:
+                self._invalidate_em20_status()
             updated_data = self._core_snapshot(data, system_items or {}, status, system_type)
             self._record_snapshot(updated_data)
             if (
@@ -2285,10 +2292,18 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self.async_update_listeners()
         self._rearm_dhw_transition_timer()
 
+    def _invalidate_em20_status(self) -> None:
+        """A command readback lacks the matching EM20 flow and operating mode."""
+        self._hp_status_items = {}
+        self._flow_charging = None
+        self._flow_sequence = None
+
     def _publish_galevo_snapshot(self, data: ElcoData) -> None:
         """Publish the complete command readback while still holding the gateway lock."""
         if self.unloading:
             return
+        if self._has_em20:
+            self._invalidate_em20_status()
         snapshot = self._core_snapshot(
             data,
             data.discovery.system_items,

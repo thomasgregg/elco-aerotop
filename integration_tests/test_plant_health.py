@@ -8,6 +8,24 @@ from homeassistant.helpers import entity_registry as er
 from test_lifecycle import DOMAIN, GATEWAY_ID, fake_gateway, make_entry
 
 
+async def test_invalid_connectivity_does_not_report_online(hass, monkeypatch):
+    api, _ = fake_gateway(monkeypatch)
+    api.async_get_plant_header.return_value = {"gwOnline": 1}
+    entry = make_entry(hass)
+    hass.config_entries.async_update_entry(entry, options={"scan_interval": 300})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    registry = er.async_get(hass)
+    online = registry.async_get_entity_id("binary_sensor", DOMAIN, f"{GATEWAY_ID}_gateway_online")
+    updated = registry.async_get_entity_id("sensor", DOMAIN, f"{GATEWAY_ID}_last_successful_update")
+    assert hass.states.get(updated).attributes["poll_interval_seconds"] == 300
+    assert hass.states.get(online).state == STATE_ON
+    for value, expected in [(255, STATE_UNKNOWN), (-1, STATE_UNKNOWN), (0, STATE_OFF)]:
+        api.async_get_plant_header.return_value = {"gwOnline": value}
+        await entry.runtime_data.async_refresh()
+        assert hass.states.get(online).state == expected
+
+
 async def test_warning_appears_and_clears_during_slow_discovery(hass, monkeypatch):
     api, _ = fake_gateway(monkeypatch)
     warning = "Warning active:127: Legionella temp"

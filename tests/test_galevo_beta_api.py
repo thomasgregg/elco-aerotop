@@ -37,6 +37,77 @@ def _client(*responses, family=3):
     return client, session
 
 
+@pytest.mark.parametrize("family", ["bad", 3.5, None, False, {}, 99])
+async def test_invalid_family_cannot_submit_bsb_temperatures(family):
+    client, session = _client(family=family)
+    zone = ZoneState.parse(1, {"chComfortTemp": 21, "chReducedTemp": 17, "isCoolingActive": False})
+    with pytest.raises(ValueError, match="family"):
+        await client.async_set_zone_temperatures(zone, comfort=22, reduced=17)
+    assert not session.calls
+
+
+@pytest.mark.parametrize("flag", ["invalid", "error", "available", "isAvailable"])
+@pytest.mark.parametrize("source", ["comf", "econ", "ZoneComfortTemp", "ZoneEconomyTemp"])
+async def test_invalid_galevo_pair_cannot_submit_even_with_a_second_value(flag, source):
+    client, session = _client()
+    raw = {"comf": {"value": 21}, "econ": {"value": 17}}
+    items = {
+        "PlantMode:0": {"value": 1},
+        "ZoneComfortTemp:1": {"value": 21},
+        "ZoneEconomyTemp:1": {"value": 17},
+    }
+    entry = raw[source] if source in raw else items[f"{source}:1"]
+    entry[flag] = flag in ("invalid", "error")
+    zone = ZoneState.from_galevo(1, raw, items)
+    with pytest.raises(ValueError, match="both zone temperatures"):
+        await client.async_set_zone_temperatures(zone, comfort=22, reduced=17)
+    assert not session.calls
+
+
+async def test_repeated_items_and_invalid_zones_cannot_replace_valid_readings():
+    rows = [
+        {"id": "OutsideTemp", "value": 4},
+        {"id": "DhwTemp", "value": 50, "readOnly": True},
+        {"id": "DhwTemp", "value": 52, "readOnly": False},
+        {"id": "ZoneMode", "zone": 1.5, "value": 2},
+        {"id": "ZoneMode", "zone": True, "value": 3},
+        {"id": "ZoneMode", "zone": "2", "value": 1},
+    ]
+    for ordered in (rows, rows[::-1]):
+        client, _ = _client(FakeResponse(json_data={"data": {"items": ordered}}))
+        items = await client.async_get_system_items({}, [1, 2])
+        assert items["OutsideTemp:0"]["value"] == 4
+        assert items["ZoneMode:2"]["value"] == 1
+        assert "ZoneMode:1" not in items
+        assert PlantState.from_galevo(items).dhw_always_temperature.value is None
+        zones = [{"num": n} for n in (1.5, True, 0, -2, "2", "3.1")]
+        assert await client.async_get_zone_numbers({"zones": zones}) == [2]
+        with pytest.raises(ElcoResponseError, match="zone number"):
+            await client.async_get_zone_numbers({"zones": [{"num": 1.5}]})
+        assert await client.async_get_zone_numbers({}) == [1]
+
+
+def test_binary_readings_reject_unexpected_numbers():
+    for raw in (-1, 0.5, 2, 255, float("nan"), float("inf")):
+        items = {"IsFlameOn:0": {"value": raw}, "IsHeatingPumpOn:0": {"value": raw}}
+        plant = PlantState.from_galevo(items)
+        assert plant.flame_on is None and plant.heat_pump_on is None
+        assert ZoneState.from_galevo(1, {"heat": raw}, {}).heating_active is None
+        assert PlantState.parse({"flameSensor": raw}).flame_on is None
+
+
+def test_schedule_agreement_and_in_place_changes():
+    now = datetime(2026, 12, 7, 9, tzinfo=ZoneInfo("Europe/Berlin"))
+    slices = [{"from": 0, "temp": 0}, {"from": 0, "temp": 0}]
+    schedule = {"Dhw": {"defaultTemp": 0, "plans": [{"days": [1], "slices": slices}]}}
+    assert time_program_level(schedule, "Dhw", now) == 0
+    slices[1]["temp"] = 1
+    assert time_program_level(schedule, "Dhw", now) is None
+    assert next_time_program_transition(schedule, "Dhw", now) is None
+    slices[0]["temp"] = 1
+    assert time_program_level(schedule, "Dhw", now) == 1
+
+
 async def test_web_metering_renews_only_the_cookie_session():
     report = {"oldestMonth": "January 2025", "asKwhRaw": {"histogramData": []}}
     client, session = _client(

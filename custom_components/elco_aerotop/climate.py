@@ -141,6 +141,9 @@ class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         attributes = dict(super().extra_state_attributes or {})
+        if not self._is_bsb:
+            # The dial edits stored comfort even while a reduced period is active.
+            attributes["elco_target_source"] = "comfort"
         if self._is_bsb and not self.supported_features & ClimateEntityFeature.TARGET_TEMPERATURE:
             # HA normally omits the dial value when its temperature control is read-only.
             attributes[ATTR_TEMPERATURE] = display_temp(
@@ -165,7 +168,8 @@ class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
             return HVACAction.COOLING
         if zone.heating_active is True:
             return HVACAction.HEATING
-        if zone.heating_active is not None or zone.cooling_active is not None:
+        # Cooling off alone cannot confirm that heating has stopped.
+        if zone.heating_active is False:
             return HVACAction.IDLE
         return None
 

@@ -43,7 +43,7 @@ def _probe_temperature(value: Any, present: Any, error: Any) -> float | None:
 def _boolean(value: Any) -> bool | None:
     if isinstance(value, bool):
         return value
-    if isinstance(value, int | float):
+    if isinstance(value, int | float) and value in (0, 1):
         return bool(value)
     if isinstance(value, str):
         normalized = value.strip().lower()
@@ -311,6 +311,8 @@ class NumericVariable:
     def parse(cls, raw: Any) -> NumericVariable:
         if not isinstance(raw, dict):
             return cls(value=parse_number(raw))
+        if not galevo_item_available(raw):
+            return cls(value=None, read_only=True)
         return cls(
             value=parse_number(raw.get("value")),
             minimum=parse_number(raw.get("min")),
@@ -438,12 +440,22 @@ def _galevo_value(item: dict[str, Any] | None) -> float | None:
     return parse_number(item.get("value")) if item and galevo_item_available(item) else None
 
 
+def zone_index(value: Any) -> int | None:
+    """Keep plant index zero distinct from positive zones and malformed IDs."""
+    if isinstance(value, str) and value.isascii() and value.isdecimal() and len(value) <= 3:
+        value = int(value)
+    return value if type(value) is int and value >= 0 else None
+
+
 def controller_system_type(response: Any) -> int | None:
     """Return a valid family code from the vendor Features envelope."""
     data = response.get("data", response) if isinstance(response, dict) else None
     plant = data.get("plant") if isinstance(data, dict) else None
-    family = parse_number(plant.get("systemType")) if isinstance(plant, dict) else None
-    return int(family) if family is not None and family.is_integer() else None
+    if not isinstance(plant, dict) or "systemType" not in plant:
+        return None  # Older BSB inventories may omit the family altogether.
+    family = parse_number(plant["systemType"])
+    # A present but malformed code must follow the unsupported-family path.
+    return int(family) if family is not None and family.is_integer() else -1
 
 
 def galevo_item_available(item: dict[str, Any]) -> bool:
@@ -500,6 +512,8 @@ def _galevo_numeric(item: dict[str, Any] | None) -> NumericVariable:
 
 def _galevo_zone_temperature(raw: Any, item: dict[str, Any] | None) -> NumericVariable:
     """Use the zone reading and honor write permissions from either source."""
+    if any(isinstance(row, dict) and not galevo_item_available(row) for row in (raw, item)):
+        return NumericVariable(None, read_only=True)
     variable = NumericVariable.parse(raw)
     read_only = isinstance(raw, dict) and item_read_only(raw)
     if variable.value is None:

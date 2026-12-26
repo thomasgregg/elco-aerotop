@@ -272,6 +272,9 @@ const CARD_MESSAGES = {
     qOn: "Output on (Q3)",
     qOff: "Output off (Q3)",
     qUnknown: "Output unknown (Q3)",
+    tankStandard: "Standard",
+    tankPumpOnly: "Heat pump only",
+    tankFast: "Fast",
     estimatedSource: "Estimated hot-water charging",
     chargingOn: "Charging (estimated)",
     chargingOff: "Idle (estimated)",
@@ -391,6 +394,9 @@ const CARD_MESSAGES = {
     qOn: "Ausgang ein (Q3)",
     qOff: "Ausgang aus (Q3)",
     qUnknown: "Ausgang unbekannt (Q3)",
+    tankStandard: "Standard",
+    tankPumpOnly: "Nur Wärmepumpe",
+    tankFast: "Schnell",
     estimatedSource: "Geschätzte Warmwasserladung",
     chargingOn: "Lädt (geschätzt)",
     chargingOff: "Inaktiv (geschätzt)",
@@ -510,6 +516,9 @@ const CARD_MESSAGES = {
     qOn: "Sortie active (Q3)",
     qOff: "Sortie inactive (Q3)",
     qUnknown: "Sortie inconnue (Q3)",
+    tankStandard: "Standard",
+    tankPumpOnly: "Pompe à chaleur seule",
+    tankFast: "Rapide",
     estimatedSource: "Charge estimée du ballon",
     chargingOn: "En charge (estimation)",
     chargingOff: "Au repos (estimation)",
@@ -688,6 +697,13 @@ function resolveSources(rows, config, zone) {
     const row=indexed.get(key);
     if(row) result[role]={id:row.entity_id};
   }
+  // A mode is a setting, never evidence of charging. Keep it out of the route sources.
+  if (!result.q3) {
+    const sensor = indexed.get("sensor:tank_charge_mode");
+    const select = indexed.get("select:tank_charge_mode");
+    if (sensor) result.tankMode = {id:sensor.entity_id};
+    if (select) result.tankControl = {id:select.entity_id};
+  }
   if (result.q3 && result.q3.id === indexed.get(ESTIMATED_CHARGING)?.entity_id) {
     result.q3.estimated = true;
     // A priority valve is a property of one installation. Never mix devices or bypass Q3.
@@ -724,6 +740,27 @@ function sample(hass, binding) {
   const value = binding.attr ? entity.attributes[binding.attr] : entity.state;
   if (value == null || unavailable.has(String(value))) return null;
   return {value,entity};
+}
+const TANK_MODES = new Map([
+  ["standard", "tankStandard"], ["heat_pump_only", "tankPumpOnly"], ["fast", "tankFast"],
+]);
+function tankSubtitle(hass, sources, signals, estimated, t) {
+  if (sources.q3) {
+    const suffix = signals.q3 === true ? "On" : signals.q3 === false ? "Off" : "Unknown";
+    return {text:t(signals.stop || (estimated ? "charging" : "q") + suffix), id:sources.q3.id};
+  }
+  if (signals.stop) return {text:t(signals.stop)};
+  // Reserve the subtitle line even on devices without a tank status source.
+  if (!sources.tankMode && !sources.tankControl) return {text:"\u00a0", hidden:true};
+  const control = sample(hass, sources.tankControl);
+  const mode = sample(hass, sources.tankMode)?.value ?? control?.value;
+  const label = TANK_MODES.get(mode);
+  if (!label) return {text:t("unknown")};
+  // The sensor remains useful when permission is withdrawn. Do not send a user
+  // to a stale dropdown while the two entities are updating independently.
+  const options = control?.entity.attributes?.options;
+  const writable = control?.value === mode && Array.isArray(options) && options.includes(mode);
+  return {text:t(label), id:writable ? sources.tankControl.id : undefined};
 }
 function maintenanceStatus(hass, sources, stop) {
   const readings = {};
@@ -789,12 +826,14 @@ const BSB_STATUS = new Map([
   [209, "cooling"], [210, "cooling"],
 ]);
 
-function priorityDeadline(hass, sources, config, now) {
-  if (config.dhw_priority!==true || !sources.q3?.priorityEligible) return null;
-  const value=sample(hass,sources.updated)?.value;
+function estimateDeadline(hass, sources, config, now) {
+  const updated=sample(hass,sources.updated);
+  const value=updated?.value;
   if(typeof value!=="string" || !/^\d{4}-\d{2}-\d{2}T/.test(value))return null;
   const stamp=Date.parse(value);
-  const minutes=Math.min(config.stale_minutes ?? 150,150);
+  const interval=updated.entity.attributes?.poll_interval_seconds;
+  const automatic=Number.isFinite(interval) && interval>0 ? interval*2.5/60 : 150;
+  const minutes=Math.min(config.stale_minutes ?? 150,automatic,150);
   if (!Number.isFinite(stamp) || stamp>now || !(minutes>0)) return null;
   return stamp+minutes*60000;
 }
@@ -820,25 +859,32 @@ function operation(hass, sources, config, now) {
   const stamp=sample(hass,sources.freshness);
   const limit=config.stale_minutes ?? 150;
   const sampleTime=stamp ? Date.parse(stamp.value) : NaN;
-  const stale=!!sources.freshness && (!Number.isFinite(sampleTime) || now-sampleTime>limit*60000);
+  const stale=!!sources.freshness && (!Number.isFinite(sampleTime) || sampleTime>now+60000 ||
+    now-sampleTime>limit*60000);
   const offline=flag(hass,sources.online)===false || hass.connection?.connected===false;
   const stop=offline?"offline":stale?"stale":"";
   // A new/opaque controller status must never be treated as a verified hydraulic route.
   const safeController=(!sources.controller || directOn || directIdle) &&
     (sources.mode ? ["heating","booster_heating","rating_heating_mode","cascade_heating"].includes(mode)
       : !usesChargingEstimate(hass,sources.q3));
+  // Only inferred routes use the EM20 freshness and bus-error checks. A bus
+  // error alone cannot tell us whether the compressor or a physical output is on.
+  const inferred=usesChargingEstimate(hass,sources.q3);
+  const deadline=inferred && sources.updated ? estimateDeadline(hass,sources,config,now) : null;
+  const trustworthy=!inferred || (flag(hass,sources.controllerError)!==true &&
+    (!sources.updated || (deadline!==null && now<=deadline)));
   let route="none";
-  if (!stop && !special && safeController && running===true && config.show_route!==false) {
+  if (!stop && !special && safeController && trustworthy && running===true && config.show_route!==false) {
     if (heat===true && q3===false && config.layout!=="justTank") route="heat";
     if (q3===true && config.layout!=="justHeat") {
-      const deadline=priorityDeadline(hass,sources,config,now);
-      const priority=heat===true && deadline!==null && now<=deadline &&
+      const priority=heat===true && config.dhw_priority===true && sources.q3?.priorityEligible &&
+        deadline!==null && now<=deadline &&
         (!sources.controllerError || flag(hass,sources.controllerError)===false) &&
         (!sources.cool || cool===false) && (!sources.online || flag(hass,sources.online)===true);
       if (heat===false || priority) route="tank";
     }
   }
-  return {raw,stop,special,running,heat,request,q3,route,directOn,conflict};
+  return {raw,stop,special,running,heat,request,q3,route,directOn,conflict,deadline};
 }
 
 function resolvedPalette(choice, darkMode) {
@@ -1076,7 +1122,7 @@ class ElcoHeatPumpCard extends DeviceView {
     if(!signals.stop){
       const deadlines=[];
       if(timestamp)deadlines.push(Date.parse(timestamp.value)+(cfg.stale_minutes??150)*60000);
-      if(signals.route==="tank" && signals.heat===true)deadlines.push(priorityDeadline(hass,src,cfg,now));
+      if(signals.route!=="none" && signals.deadline!==null)deadlines.push(signals.deadline);
       const expiry=Math.min(...deadlines)-now+1;
       if(Number.isFinite(expiry) && expiry>0)this._ageTimer=setTimeout(()=>{this._snapshot=null;this.updateView()},Math.min(expiry,2147483647));
     }
@@ -1089,18 +1135,25 @@ class ElcoHeatPumpCard extends DeviceView {
     const f=numeric("supply"),r=numeric("returnTemp");
     const {stop,special,running,heat,request,q3,route,directOn,raw,conflict}=signals;
     const maintenance=maintenanceStatus(hass,src,stop);
+    const tank=tankSubtitle(hass,src,signals,estimated,t);
     const pump=stop?t(stop):special?t(special):conflict?t("unknown"):directOn?t("on"):
       running!==null?t(running?"running":"idle"):raw || t("unknown");
+    const circuitStandby=!stop && heat===false && request===false;
     const values={
-      pump,heat:stop?t(stop):heat===true?t("active"):request===true?t("demand"):heat===false&&request===false?t("ready"):t("unknown"),
-      tank:stop?t(stop):t((estimated?"charging":"q") + (q3===true?"On":q3===false?"Off":"Unknown")),
+      pump,heat:stop?t(stop):heat===true?t("active"):request===true?t("demand"):circuitStandby?t("ready"):t("unknown"),
+      tank:tank.text,
       supply:temp("supply"),returnTemp:temp("returnTemp"),water:temp("water"),circuit:temp("circuit"),outside:temp("outside"),
       delta:f==null||r==null?t("na"):fmt.format((f-r)*(unit==="°F"?1.8:1))+(unit==="°F"?" °F":" K"),
       maintenanceSummary:t(maintenance.summary),
     };
     for(const role of ["wpTarget","roomTarget","hkTarget","waterTarget"])values[role]=t(role)+" "+temp(role);
-    const mode = !stop && numeric("roomTarget") !== null && roomMode(hass, src.thermostat);
-    if (mode) values.roomTarget += " · " + t(mode);
+    const storedComfort=src.roomTarget?.attr==="temperature" &&
+      sample(hass,src.roomTarget)?.entity.attributes?.elco_target_source==="comfort";
+    if(storedComfort)values.roomTarget=t("comfort")+" "+temp("roomTarget");
+    else if(!stop && numeric("roomTarget")!==null){
+      const mode=roomMode(hass,src.thermostat);
+      if(mode)values.roomTarget+=" · "+t(mode);
+    }
     this.dataset.palette=resolvedPalette(cfg.palette,hass.themes?.darkMode);
     this.toggleAttribute("data-ha-light",hass.themes?.darkMode===false);
     this.toggleAttribute("data-ha-dark",hass.themes?.darkMode===true);
@@ -1121,14 +1174,15 @@ class ElcoHeatPumpCard extends DeviceView {
     const visible={header:cfg.show_outdoor||cfg.show_updated||cfg.show_refresh,updated:cfg.show_updated,refresh:cfg.show_refresh,
       showOutdoor:cfg.show_outdoor,targets:cfg.show_targets,spread:cfg.show_delta && Boolean(src.supply) && Boolean(src.returnTemp),
       maintenance:cfg.show_maintenance && maintenance.available};
-    // Readings no entity on this plant can ever fill turn invisible but keep
-    // their space, so every other reading stays at its usual position; values
-    // that are mapped but momentarily unavailable keep their row and show N/A.
+    // Some controllers keep reporting a setpoint with no circuit demand.
+    // Reserve its space, just as for readings without a source.
+    // Other mapped readings still show N/A during a temporary outage.
     for(const el of this.visibility){
       const optionHidden=el.dataset.option?!visible[el.dataset.option]:false;
       const sourceHidden=Boolean(el.dataset.source&&!hasReadingSource(hass,src[el.dataset.source]));
       el.hidden=optionHidden;
-      el.classList.toggle("sourceless",sourceHidden);
+      const idleTarget=el.dataset.source==="hkTarget" && circuitStandby && !special;
+      el.classList.toggle("sourceless",sourceHidden || idleTarget);
     }
     this.maintenanceButton.toggleAttribute("data-active",maintenance.count>0);
     this.nativeMaintenance.headerTitle=t("maintenance");
@@ -1175,9 +1229,10 @@ class ElcoHeatPumpCard extends DeviceView {
       this.refreshButton.setAttribute("aria-label",this.refreshButton.title);
       this.refreshButton.setAttribute("aria-busy",String(Boolean(this._refreshing)));
     }
-    const aliases={pump:src.controller?"controller":"run",heat:heat===null?"request":"heat",tank:"q3"};
+    const aliases={pump:src.controller?"controller":"run",heat:heat===null?"request":"heat"};
     for(const [key,el] of Object.entries(this.fields)){
-      const id=src[aliases[key]??key]?.id;
+      const id=key==="tank"?tank.id:src[aliases[key]??key]?.id;
+      if(key==="tank")el.classList.toggle("sourceless",Boolean(tank.hidden));
       if(el.textContent!==values[key])el.textContent=values[key];
       if(id){
         el.dataset.entity=id;el.tabIndex=0;el.setAttribute("role","button");

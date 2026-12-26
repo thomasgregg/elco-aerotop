@@ -5,7 +5,14 @@ from __future__ import annotations
 from typing import Any
 
 from .control_mapping import DHW_MODE_ON, dhw_operations, zone_hvac_modes
-from .models import ElcoData, PlantState, ZoneState, bsb_point_available, galevo_item_writable
+from .models import (
+    ElcoData,
+    PlantState,
+    ZoneState,
+    bsb_point_available,
+    galevo_item_writable,
+    zone_index,
+)
 
 
 def missing_reason(data: ElcoData, *, address: str | None = None, probe: str | None = None) -> str:
@@ -36,10 +43,8 @@ def confirmed_zones(features: dict[str, Any]) -> set[int] | None:
     for zone in zones:
         if not isinstance(zone, dict) or type(zone.get("isHidden", False)) is not bool:
             return None
-        number = zone.get("num")
-        if isinstance(number, str) and number.isascii() and number.isdecimal() and len(number) <= 3:
-            number = int(number)
-        if type(number) is not int or number < 1 or number in seen:
+        number = zone_index(zone.get("num"))
+        if not number or number in seen:
             return None
         seen.add(number)
         if not zone.get("isHidden"):

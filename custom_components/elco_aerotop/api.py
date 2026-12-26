@@ -98,6 +98,7 @@ from .models import (
     galevo_item_writable,
     item_read_only,
     parse_number,
+    zone_index,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -555,14 +556,22 @@ class ElcoApiClient:
         """Fetch configured heating zone numbers, falling back to zone 1."""
         capability_map = features if features is not None else await self.async_get_features()
         zones = capability_map.get("zones", [])
+        if not isinstance(zones, list):
+            raise ElcoResponseError("Invalid zone inventory")
         numbers: set[int] = set()
+        malformed = False
         for zone in zones:
-            if not isinstance(zone, dict) or zone.get("isHidden", False):
+            if not isinstance(zone, dict):
+                malformed = True
                 continue
-            try:
-                numbers.add(int(zone["num"]))
-            except (KeyError, TypeError, ValueError):
+            if zone.get("isHidden", False):
                 continue
+            if number := zone_index(zone.get("num")):
+                numbers.add(number)
+            else:
+                malformed = True
+        if malformed and not numbers:
+            raise ElcoResponseError("No valid zone number in inventory")
         return sorted(numbers) or [1]
 
     async def async_get_system_items(
@@ -624,16 +633,25 @@ class ElcoApiClient:
         for item in returned_items:
             if not isinstance(item, dict) or not isinstance(item.get("id"), str):
                 continue
-            zone = item.get("zone", item.get("zn", 0))
-            try:
-                zone_number = int(zone)
-            except (TypeError, ValueError, OverflowError):
+            zone_number = zone_index(item.get("zone", item.get("zn", 0)))
+            if zone_number is None or ("zn" in item and zone_index(item["zn"]) != zone_number):
                 continue
             if item["id"] not in (global_ids if zone_number == 0 else zone_ids):
                 continue
             if zone_number != 0 and zone_number not in zone_numbers:
                 continue
-            result[f"{item['id']}:{zone_number}"] = item
+            key = f"{item['id']}:{zone_number}"
+            # An ambiguous row must not erase a restriction or fall back to a
+            # second source. Preserve unrelated items in the same response.
+            if key in result:
+                result[key] = {
+                    "id": item["id"],
+                    "zone": zone_number,
+                    "invalid": True,
+                    "readOnly": True,
+                }
+            else:
+                result[key] = item
         if galevo and not result:
             raise ElcoGalevoPlantDataError("Galevo system data contained no requested items")
         return result
@@ -1229,10 +1247,8 @@ class ElcoApiClient:
         for zone in features.get("zones", []):
             if not isinstance(zone, dict):
                 continue
-            try:
-                feature_zones[int(zone["num"])] = zone
-            except (KeyError, TypeError, ValueError):
-                continue
+            if number := zone_index(zone.get("num")):
+                feature_zones[number] = zone
 
         zones: dict[int, ZoneState] = {}
         unavailable_zones = []

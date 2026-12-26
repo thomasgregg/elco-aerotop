@@ -31,6 +31,15 @@ async function run(){
     states[id]={state:String(value),attributes:{unit_of_measurement:"°C",temperature:48}};
   }
   const hass={entities,states,connection:{connected:true},callWS:async()=>entities};
+  const hybridEntities={...entities},modeStates={};
+  delete hybridEntities["binary_sensor.dhw_output_active"];
+  delete hybridEntities["binary_sensor.dhw_charging"];
+  for(const domain of ["sensor","select"]){
+    const id=domain+".tank_mode";
+    hybridEntities[id]={entity_id:id,unique_id:"fixture_tank_charge_mode",platform:"elco_aerotop",device_id:"example"};
+    modeStates[id]={state:"heat_pump_only",attributes:{options:["standard","heat_pump_only","fast"]}};
+  }
+  const hybrid={entities:hybridEntities,connection:{connected:true},callWS:async()=>hybridEntities};
   card.setConfig({device_id:"example"});card.hass=hass;
   await wait();
   const root=card.shadowRoot,button=root.querySelector(".fullscreen-button");
@@ -128,6 +137,25 @@ async function run(){
               check(status.scrollWidth<=status.clientWidth+1,"estimated subtitle clipped");
               check(status.offsetTop===before[0] && reading.getBoundingClientRect().top===before[1],"estimated subtitle shifted tank readings");
               card.setConfig(config);
+              const original=card._hass;
+              try{
+                card.hass={...original,...hybrid,states:{...original.states,...modeStates}};
+                await card._record.promise;
+                const mode={"fr-CH":"Pompe à chaleur seule",de:"Nur Wärmepumpe",en:"Heat pump only"}[language];
+                check(status.textContent===mode && status.scrollWidth<=status.clientWidth+1,"missing or clipped tank mode");
+                check(status.offsetTop===before[0] && reading.getBoundingClientRect().top===before[1],"tank mode shifted readings");
+                opened=null;status.click();check(opened==="select.tank_mode","tank mode control");
+                opened=null;status.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));
+                check(opened==="select.tank_mode","tank mode keyboard control");
+                opened=null;copy.querySelector("button").click();
+                check(opened==="water_heater.domestic_hot_water","hybrid water heater control");
+                card.hass={...card._hass,states:{...card._hass.states,"select.tank_mode":{state:"unavailable",attributes:{}}}};
+                opened=null;status.click();
+                check(status.textContent===mode && opened===null && status.tabIndex===-1 && !status.hasAttribute("role"),"read-only tank mode");
+              }finally{
+                card.hass=original;
+                await card._record.promise;
+              }
             }
             if(group==="heatcopy"){
               const target=copy.querySelector('[data-field="roomTarget"]');

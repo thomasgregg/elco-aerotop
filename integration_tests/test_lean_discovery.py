@@ -592,13 +592,13 @@ async def test_bsb_live_settings_and_annual_history_have_separate_cadences(hass,
     assert api.async_get_bsb_boiler_data.await_count == 2
 
 
+@pytest.mark.parametrize("daily", [False, True])
 async def test_manual_refresh_during_hourly_discovery_is_not_lost(
-    hass, galevo_fixture, monkeypatch
+    hass, galevo_fixture, monkeypatch, daily
 ):
     api, entry, _ = galevo_fixture
     _hybrid_menu(api, 0)
     coordinator = await setup(hass, entry)
-    _hybrid_menu(api, 2)
     started, resume = asyncio.Event(), asyncio.Event()
     original = coordinator._async_menu_readings
 
@@ -609,17 +609,20 @@ async def test_manual_refresh_during_hourly_discovery_is_not_lost(
 
     monkeypatch.setattr(coordinator, "_async_menu_readings", blocked)
     coordinator._hourly_due = 0
+    if daily:
+        coordinator._daily_due = 0
     await coordinator.async_refresh()
     try:
         async with asyncio.timeout(3):
             await started.wait()
+            _hybrid_menu(api, 2)
             await coordinator.async_manual_refresh()
     finally:
         resume.set()
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert api.async_get_galevo_plant_menu.await_count == 2
+    assert api.async_get_galevo_plant_menu.await_count == 2 + int(daily)
     assert hass.states.get(row(hass, "tank_charge_mode").entity_id).state == "fast"
-    api.async_get_galevo_bus_devices.assert_awaited_once()
+    assert api.async_get_galevo_bus_devices.await_count == 1 + int(daily)
     assert api.async_get_galevo_time_prog.await_count == 2
 
 

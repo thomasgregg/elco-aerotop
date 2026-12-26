@@ -67,6 +67,13 @@ for permissions, disabled entities and seasonal controls.
 **Last successful update** records the last complete plant and zone refresh, even if the
 values stayed the same or an optional health check failed. A partial Galevo poll, a
 hot-water-only read or a tank charge mode check leaves that timestamp unchanged.
+The `poll_interval_seconds` attribute reports the configured interval even during a recovery retry.
+
+A full command readback can change the EM20 operating context before new flow measurements
+arrive. The integration clears the previous EM20 menu readings and flow-based charging estimate
+until the next regular poll. A tank charge mode readback only updates the menu setting.
+If you press **Refresh** while daily reports are loading, a follow-up checks the settings
+without downloading the annual reports again.
 
 After a temporary core failure or partial Galevo poll, the next attempts are scheduled
 after 60 seconds, 5 minutes and 15 minutes, then at the normal interval. Each wait is capped
