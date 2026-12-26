@@ -436,8 +436,14 @@ supply only some readings. Once the sensors appear, use their actual entity IDs 
 | Domestic hot water boost | `binary_sensor.<device>_dhw_boost` | Enabled | Remocon returns `IsDhwBoost` |
 | Estimated DHW charging | `binary_sensor.<device>_dhw_charging` | Enabled | Galevo EM20 with flow inputs or the optional tank trial |
 
-On cooling-capable systems, heat request may represent a combined heating-or-cooling request. The
-thermostat activity is preferable when separate heating/cooling flags are returned.
+**Flame on** is the last reported burner state. **Tank charge mode** is a persistent setting.
+A hybrid can stay in **Fast** with the burner off. A flame reading alone cannot tell you
+whether heat is going to the house or the hot-water tank.
+
+On cooling-capable systems, heat request may represent a combined heating-or-cooling request.
+The thermostat reports heating or cooling when the corresponding activity is confirmed.
+If the heating signal is missing or invalid and cooling is off, the thermostat leaves
+`hvac_action` unset. Automations should treat a missing action as unknown.
 
 ### Estimated charging trial
 
@@ -487,6 +493,11 @@ Short cycles can fall between polls.
 The setpoint arrives before the flow reading. The sensor holds the last confirmed pair
 while waiting for the new flow. If either input is missing, invalid or out of service,
 or a late flow reading belongs to an older poll, the estimate becomes unavailable.
+
+After a command that reads back the full plant and zone state, the previous EM20 status
+and flow estimate clear until the next regular poll supplies fresh readings. This can take
+up to the configured interval during normal operation. A tank charge mode readback checks
+only that setting. See [availability and recovery](discovery.md#availability-and-recovery).
 
 When enabled, this sensor can also supply the Flow card’s hot-water status and expected tank route. The card prefers the controller’s Q3 output when available in the entity registry and labels the temperature-derived status as estimated. See the [Flow card guide](flow-card.md).
 

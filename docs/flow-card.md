@@ -35,16 +35,18 @@ This setting works independently of the tank priority and charging options.
 
 A reading with no source leaves a blank space so the other values stay in place. For example, a gateway without a return sensor cannot show Return or calculate ΔT. **Heating circuit → Supply** is the measured water temperature. **Supply target** is the water temperature requested for that circuit.
 
-Some controllers continue to report a target while the circuit is idle. On both Galevo and BSB, the card leaves **Supply target** blank when heating activity and demand are both explicitly off. The other readings stay in place. The target returns as soon as either signal turns on. If a signal is missing or uncertain, the card keeps its usual display. The same applies during cooling, defrost, faults and stale or offline periods. The sensor still records the reported value for history and automations.
+**Why is Supply target blank?** Some gateways keep reporting a target long after the circuit stops requesting heat. On Galevo and BSB, the card leaves that line blank when heating activity and demand are both explicitly off. The space stays reserved. The measured supply and room target stay in place, and the sensor keeps its reported value for history and automations.
 
-| BSB gateway reports | Heating circuit on the card |
+The target returns when either signal turns on. If heating activity or demand is missing or invalid, the card keeps its usual display. Cooling being off alone cannot confirm standby. The card also keeps its usual display during cooling, defrost, faults and stale or offline periods.
+
+| Heating circuit reading | What the card shows |
 |---|---|
-| Both supply and target | Both temperatures appear. |
-| Supply only | Supply appears. The target row stays blank. |
-| Target only | Supply stays blank. The target appears when **Show target temperatures** is on. |
-| A confirmed sensor temporarily loses its value | Its row shows **N/A** until a value returns, including after a Home Assistant restart. |
+| Supply target in confirmed standby | A blank line, even if the gateway still sends a value. |
+| A source is missing or has never been confirmed on BSB | A blank space for that reading. Supply and target are matched independently. |
+| A confirmed or manually selected source temporarily has no usable value | **N/A** until a value returns, except for the target hidden in standby. |
+| The circuit requests heat or is heating | Available readings, including the target when **Show target temperatures** is on. |
 
-The editor’s **Show target temperatures** switch controls all target rows. Under **Temperature sources**, selecting a sensor assigns it explicitly. Its row shows **N/A** if that sensor has no usable value. Clearing the selection restores automatic matching.
+The editor’s **Show target temperatures** switch controls all target rows. Under **Temperature sources**, selecting a sensor assigns it explicitly. Clearing the selection restores automatic matching.
 
 On the **Heat pump** panel, Supply and Return are generator measurements. ΔT is their difference and needs both readings. After startup, the **Updated** time can appear before these measurements arrive. BSB gateways publish the heat-pump and maintenance readings as each request finishes. A controller can mark its heat-pump target out of service while idle. In that case the target shows **N/A** even when Supply and Return have temperatures.
 
@@ -92,6 +94,8 @@ On supported Galevo hybrids, **Hot water** shows **Standard**, **Heat pump only*
 The mode describes how the system will meet a hot-water demand. **Fast** stays selected until changed. It does not mean the tank is charging or the boiler is running. The mode never changes the flow arrows.
 
 Tap the mode to open Home Assistant’s **Tank charge mode** selector. If the gateway only reports the setting or the selector is unavailable, the mode appears as plain text. Tap the **Hot water** heading to open the water heater. If the device has no tank status or mode source, the line stays blank.
+
+**Checking boiler activity.** If the ELCO device exposes [Flame on](entities.md#operational-binary-sensors), compare it with the boiler or Remocon during normal operation. A short burner cycle can fall between hourly polls. Press **Refresh** and wait for the readings to update. The card does not infer a burner start from the selected mode.
 
 ### Hot-water priority
 

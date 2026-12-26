@@ -402,7 +402,10 @@ test("automatic circuit target follows the selected thermostat and request, not 
   await card._record.promise;
   const blank=()=>target.classList.contains("sourceless");
   assert.equal(blank(),true);
-  for(const hvac_action of ["heating","cooling",undefined,"idle"]){
+  // HA omits hvac_action when heating is unknown and only cooling reports off.
+  states["climate.room"]=state("auto");card.hass=hass;
+  assert.equal(blank(),false);
+  for(const hvac_action of ["heating","cooling","unknown","idle"]){
     states["climate.room"]=state("auto",{hvac_action});card.hass=hass;
     assert.equal(blank(),hvac_action==="idle");
   }

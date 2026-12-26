@@ -168,7 +168,8 @@ class ElcoZoneClimate(ElcoAerotopEntity, ClimateEntity):
             return HVACAction.COOLING
         if zone.heating_active is True:
             return HVACAction.HEATING
-        if zone.heating_active is not None or zone.cooling_active is not None:
+        # Cooling off alone cannot confirm that heating has stopped.
+        if zone.heating_active is False:
             return HVACAction.IDLE
         return None
 

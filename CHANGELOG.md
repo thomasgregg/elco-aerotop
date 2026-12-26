@@ -2,22 +2,15 @@
 
 All notable changes to ELCO Heat Pumps for Home Assistant are documented here.
 
-## 0.5.19b3
+## 0.5.19
 
-- Hide **Supply target** when the heating circuit confirms standby on Galevo and BSB. The card keeps the space reserved and shows the target again when demand or heating resumes. The sensor and polling interval stay unchanged.
+- On supported Galevo hybrids, see **Standard**, **Heat pump only** or **Fast** under **Hot water** when there is no charging signal. Tap the mode to open the selector or the heading to open the water heater. Thanks to the [Hybrid Flex tester](https://github.com/thomasgregg/elco-aerotop/issues/54#issuecomment-8091014359) for checking both controls and spotting the standby reading.
+- On Galevo and BSB, leave **Supply target** blank during confirmed heating circuit standby. Keep the other readings in place. Missing heating activity no longer looks like idle just because cooling is off.
+- Label the stored Galevo **Comfort** temperature when the thermostat supplies the fallback room target. Hide inferred EM20 arrows during controller errors or when the mapped update timestamp is too old.
+- Clear previous EM20 readings after a full command readback until fresh data arrives. Honor manual settings refreshes during daily discovery without downloading annual reports again.
+- Reject ambiguous data items, invalid temperature pairs and conflicting hot-water schedule entries before a change. Reuse validated schedules without additional polling.
 
-## 0.5.19b2
-
-- Block temperature changes when a required reading is invalid. Reject malformed controller codes, ambiguous data items and conflicting hot-water schedule entries.
-- Show the stored **Comfort** temperature when the Galevo thermostat is the only room target source. Hide inferred EM20 flow arrows during controller errors and when the latest poll is too old.
-- Clear previous EM20 operating readings after a full command readback. The next regular poll restores them without an additional gateway request.
-- Keep manual settings refreshes requested during daily discovery. Reuse validated weekly schedules and treat unexpected numeric activity flags as unknown.
-
-## 0.5.19b1
-
-- See **Standard**, **Heat pump only** or **Fast** under **Hot water** on supported Galevo hybrids without a Q3 or estimated charging source. Tap the mode to open the native selector when changes are available. The heading still opens the water heater.
-- Keep the subtitle blank on devices without a tank status or mode source. The mode has no effect on flow arrows, charging estimates or polling.
-
+Restart Home Assistant and reload the dashboard after updating. Keep your existing cards and entities.
 ## 0.5.18
 
 - **ELCO Heat Pumps** supports AEROTOP, AQUATOP and hybrid systems through compatible BSB and Galevo gateways. Find the integration in the Marketplace and add the **ELCO Heat Pump** dashboard card.
@@ -79,7 +72,7 @@ All notable changes to ELCO Heat Pumps for Home Assistant are documented here.
 
 ### Upgrading from 0.5.15
 
-Restart Home Assistant and reload the dashboard. Keep your existing integration and cards. Entity IDs, custom names and disabled settings are preserved. You can [review older entries in diagnostics](docs/entities.md#discovery-and-upgrades) before deciding whether to disable them.
+Restart Home Assistant and reload the dashboard. Keep your existing integration and cards. Entity IDs, custom names and disabled settings are preserved. You can [review older entries in diagnostics](docs/entities.md#review-unconfirmed-entities) before deciding whether to disable them.
 
 ### Optional Galevo settings
 
@@ -218,7 +211,7 @@ For the individual prerelease notes, see the [beta changelog](https://github.com
 - Add read-only BSB heat pump controller status (8006) and DHW output Q3 (8820).
 - Sample both points every five minutes on BSB heat-pump installations. Keep seven
   days of local observations across restarts and include them in entry diagnostics.
-  See the [operating-status field trial](docs/entities.md#bsb-operating-status-field-trial).
+  See the [BSB operating status guide](docs/entities.md#bsb-operating-status).
 
 ## 0.4.11
 

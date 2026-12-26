@@ -51,7 +51,9 @@ See the heat pump, heating circuit and hot-water tank together. Tap **Heating ci
 
 On **Galevo EM20**, the card automatically shows **Charging (estimated)** when the temperature readings indicate hot-water charging. If a valve diverts heat to the tank, an optional [priority setting](docs/flow-card.md#hot-water-priority) adjusts the displayed flow direction.
 
-On supported **Galevo hybrids** without a charging signal, the card shows the [tank charge mode](docs/flow-card.md#tank-charge-mode) under **Hot water**. Tap the mode to change it when the gateway allows changes.
+On supported **Galevo hybrids** without a charging signal, the card shows the [tank charge mode](docs/flow-card.md#tank-charge-mode) under **Hot water**. Tap the mode to open its selector when the gateway allows changes. **Fast** describes the selected setting. The boiler can still be off.
+
+On both **BSB and Galevo**, the card leaves [Supply target](docs/flow-card.md#when-a-reading-appears) blank during confirmed heating circuit standby. The measured supply temperature stays visible.
 
 [Card setup and controls](docs/flow-card.md) · [Colors, symbols and operating states](docs/flow-card.md#colors-and-operating-states)
 
@@ -169,7 +171,7 @@ gateway, controller and connected equipment.
 |---|---|
 | AEROTOP SPK and SPLIT | [SPK readings](https://github.com/thomasgregg/elco-aerotop/issues/6#issuecomment-7225071254) and [SPLIT monitoring and controls](https://github.com/thomasgregg/elco-aerotop/issues/1#issuecomment-7154338554) |
 | AQUATOP S | [Thermostat targets and mode changes](https://github.com/thomasgregg/elco-aerotop/issues/9#issuecomment-7384498991), [dashboard card](https://github.com/thomasgregg/elco-aerotop/issues/16#issuecomment-7547260917) and [source temperature readings on the S11](https://github.com/thomasgregg/elco-aerotop/issues/2#issuecomment-6792821726) |
-| AEROTOP Hybrid Flex | [Heating, hot-water schedule, target and energy readings](https://github.com/thomasgregg/elco-aerotop/issues/42#issuecomment-8037826884) |
+| AEROTOP Hybrid Flex | [Heating, hot-water schedule, target and energy readings](https://github.com/thomasgregg/elco-aerotop/issues/42#issuecomment-8037826884), [tank charge mode changes in both directions](https://github.com/thomasgregg/elco-aerotop/issues/52#issuecomment-8068806743) and [desktop card controls](https://github.com/thomasgregg/elco-aerotop/issues/54#issuecomment-8091014359) |
 
 Standalone boilers and other Remocon products are unverified.
 
