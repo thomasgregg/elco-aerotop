@@ -1138,8 +1138,9 @@ class ElcoHeatPumpCard extends DeviceView {
     const tank=tankSubtitle(hass,src,signals,estimated,t);
     const pump=stop?t(stop):special?t(special):conflict?t("unknown"):directOn?t("on"):
       running!==null?t(running?"running":"idle"):raw || t("unknown");
+    const circuitStandby=!stop && heat===false && request===false;
     const values={
-      pump,heat:stop?t(stop):heat===true?t("active"):request===true?t("demand"):heat===false&&request===false?t("ready"):t("unknown"),
+      pump,heat:stop?t(stop):heat===true?t("active"):request===true?t("demand"):circuitStandby?t("ready"):t("unknown"),
       tank:tank.text,
       supply:temp("supply"),returnTemp:temp("returnTemp"),water:temp("water"),circuit:temp("circuit"),outside:temp("outside"),
       delta:f==null||r==null?t("na"):fmt.format((f-r)*(unit==="°F"?1.8:1))+(unit==="°F"?" °F":" K"),
@@ -1173,14 +1174,15 @@ class ElcoHeatPumpCard extends DeviceView {
     const visible={header:cfg.show_outdoor||cfg.show_updated||cfg.show_refresh,updated:cfg.show_updated,refresh:cfg.show_refresh,
       showOutdoor:cfg.show_outdoor,targets:cfg.show_targets,spread:cfg.show_delta && Boolean(src.supply) && Boolean(src.returnTemp),
       maintenance:cfg.show_maintenance && maintenance.available};
-    // Readings no entity on this plant can ever fill turn invisible but keep
-    // their space, so every other reading stays at its usual position; values
-    // that are mapped but momentarily unavailable keep their row and show N/A.
+    // Some controllers keep reporting a setpoint with no circuit demand.
+    // Reserve its space, just as for readings without a source.
+    // Other mapped readings still show N/A during a temporary outage.
     for(const el of this.visibility){
       const optionHidden=el.dataset.option?!visible[el.dataset.option]:false;
       const sourceHidden=Boolean(el.dataset.source&&!hasReadingSource(hass,src[el.dataset.source]));
       el.hidden=optionHidden;
-      el.classList.toggle("sourceless",sourceHidden);
+      const idleTarget=el.dataset.source==="hkTarget" && circuitStandby && !special;
+      el.classList.toggle("sourceless",sourceHidden || idleTarget);
     }
     this.maintenanceButton.toggleAttribute("data-active",maintenance.count>0);
     this.nativeMaintenance.headerTitle=t("maintenance");

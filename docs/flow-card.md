@@ -35,6 +35,8 @@ This setting works independently of the tank priority and charging options.
 
 A reading with no source leaves a blank space so the other values stay in place. For example, a gateway without a return sensor cannot show Return or calculate ΔT. **Heating circuit → Supply** is the measured water temperature. **Supply target** is the water temperature requested for that circuit.
 
+Some controllers continue to report a target while the circuit is idle. On both Galevo and BSB, the card leaves **Supply target** blank when heating activity and demand are both explicitly off. The other readings stay in place. The target returns as soon as either signal turns on. If a signal is missing or uncertain, the card keeps its usual display. The same applies during cooling, defrost, faults and stale or offline periods. The sensor still records the reported value for history and automations.
+
 | BSB gateway reports | Heating circuit on the card |
 |---|---|
 | Both supply and target | Both temperatures appear. |

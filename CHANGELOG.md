@@ -2,6 +2,10 @@
 
 All notable changes to ELCO Heat Pumps for Home Assistant are documented here.
 
+## 0.5.19b3
+
+- Hide **Supply target** when the heating circuit confirms standby on Galevo and BSB. The card keeps the space reserved and shows the target again when demand or heating resumes. The sensor and polling interval stay unchanged.
+
 ## 0.5.19b2
 
 - Block temperature changes when a required reading is invalid. Reject malformed controller codes, ambiguous data items and conflicting hot-water schedule entries.

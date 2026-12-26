@@ -334,6 +334,81 @@ test("readings without a matching entity turn invisible while mapped ones stay v
   // The temperature difference hides when either side is unassigned.
   assert.equal(byKey.spread.hidden,true);
 });
+test("only confirmed circuit standby blanks the supply target and keeps its space",async()=>{
+  const card=makeCard();
+  const entities={heat:"binary_sensor.active",request:"binary_sensor.request",hkTarget:"sensor.target",
+    circuit:"sensor.flow",roomTarget:"sensor.room",wpTarget:"sensor.pump",waterTarget:"sensor.tank",
+    run:"binary_sensor.running",q3:"binary_sensor.output",mode:"sensor.mode"};
+  const states=Object.fromEntries(Object.values(entities).map(id=>[id,state("21")]));
+  states[entities.hkTarget]=state("58");
+  states[entities.mode]=state("heating");
+  states[entities.run]=state("on");
+  states[entities.q3]=state("on");
+  const registry={[entities.heat]:{entity_id:entities.heat,unique_id:"example_zone_1_heating_active",
+    platform:"elco_aerotop",device_id:"example"}};
+  const hass={states,entities:registry,connection:{connected:true},callWS:async()=>registry};
+  const rows=["hkTarget","roomTarget","wpTarget","waterTarget","circuit"].map(source=>
+    mockVisibilityElement({source,option:source==="circuit"?undefined:"targets"}));
+  card.visibility=rows;
+  card.setConfig({device_id:"example",entities});card.hass=hass;
+  await card._record.promise;
+  function check(heat,request,blank){
+    states[entities.heat]=heat;
+    states[entities.request]=request;
+    card.hass=hass;
+    assert.equal(rows[0].classList.contains("sourceless"),blank);
+    for(const row of rows.slice(1))assert.equal(row.classList.contains("sourceless"),false);
+    for(const row of rows)assert.equal(row.hidden,false);
+  }
+  const off=()=>state("off");
+  check(off(),off(),true);
+  assert.equal(card.board.dataset.route,"tank");
+  for(const signal of [state("on"),state("unknown"),state("unavailable"),state("2"),state("off",{restored:true}),undefined]){
+    check(signal,off(),false);
+    check(off(),signal,false);
+  }
+  check(off(),off(),true);
+  for(const mode of ["cooling","defrost","system_fail"]){
+    states[entities.mode]=state(mode);
+    check(off(),off(),false);
+  }
+  states[entities.mode]=state("heating");
+  hass.connection.connected=false;check(off(),off(),false);
+  hass.connection.connected=true;check(off(),off(),true);
+  card.setConfig({device_id:"example",entities:{...entities,freshness:"sensor.stamp"}});
+  states["sensor.stamp"]=state("2000-01-01T00:00:00Z");
+  check(off(),off(),false);
+  card.setConfig({device_id:"example",entities,show_targets:false});
+  assert.equal(rows[0].hidden,true);
+});
+
+test("automatic circuit target follows the selected thermostat and request, not pump activity",async()=>{
+  const card=makeCard();
+  const registry={};
+  const states={};
+  function add(id,key,value){
+    registry[id]={entity_id:id,unique_id:"example_"+key,platform:"elco_aerotop",device_id:"example"};
+    states[id]=value;
+  }
+  add("sensor.flow_target","heating_circuit_flow_setpoint_temperature",state("32"));
+  add("climate.room","zone_1_thermostat",state("auto",{hvac_action:"idle"}));
+  add("binary_sensor.call","zone_1_heat_request",state("off"));
+  add("binary_sensor.other","zone_2_heat_request",state("on"));
+  add("binary_sensor.pump","heat_pump_running",state("off"));
+  const hass={entities:registry,states,connection:{connected:true},callWS:async()=>registry};
+  const target=mockVisibilityElement({source:"hkTarget",option:"targets"});
+  card.visibility=[target];
+  card.setConfig({device_id:"example",zone:1});card.hass=hass;
+  await card._record.promise;
+  const blank=()=>target.classList.contains("sourceless");
+  assert.equal(blank(),true);
+  for(const hvac_action of ["heating","cooling",undefined,"idle"]){
+    states["climate.room"]=state("auto",{hvac_action});card.hass=hass;
+    assert.equal(blank(),hvac_action==="idle");
+  }
+  states["binary_sensor.call"]=state("on");card.hass=hass;
+  assert.equal(blank(),false);
+});
 test("legacy circuit placeholders, confirmed outages and editor overrides",async()=>{
   const card=makeCard();
   const target="sensor.original_target";
