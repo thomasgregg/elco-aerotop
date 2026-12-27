@@ -61,6 +61,11 @@ certificate failure, rate limit or response with `Retry-After` skips this immedi
 for five minutes. See [availability and recovery](discovery.md#availability-and-recovery)
 for the schedule after a failed poll.
 
+An explicit `ok: false` or `success: false` without a recognized communication error
+raises `ElcoRequestRejectedError`. For core reads the coordinator requests an earlier
+poll through Home Assistant. The client skips the immediate retry for this rejection.
+Optional reads keep their own failure handling. A rejected write is never replayed.
+
 ## How changes are verified
 
 Each gateway processes one command at a time. Before a change, the coordinator stops
