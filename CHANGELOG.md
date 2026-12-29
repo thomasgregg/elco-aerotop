@@ -2,6 +2,31 @@
 
 All notable changes to ELCO Heat Pumps for Home Assistant are documented here.
 
+## 0.5.20b3
+
+- The Flow card shows **Eco**, **HC/HP** or **HC/HP 40 °C** in the tank target
+  line when a Galevo system reports one of those modes. Tap the label to see
+  the mode details. A stored comfort setting no longer appears as the automatic
+  target in those modes when the effective target sensor is disabled.
+- Manual target selections still take priority. Charging, measured temperature
+  and BSB Eco targets keep their existing behavior.
+
+## 0.5.20b2
+
+- Show Eco (GREEN), HC/HP or HC/HP 40 °C on the Galevo water heater and
+  hot-water operation sensor when the gateway reports the mode as active.
+  The measured tank temperature stays visible when available.
+- Use the ELCO app for mode and temperature changes in these three modes.
+  Home Assistant leaves the effective target and scheduled period unavailable
+  because the Eco timer and tariff signal are unverified.
+- Keep existing scheduled comfort controls visible as unavailable when starting
+  in Eco. No additional polling is required. [Report #57](https://github.com/thomasgregg/elco-aerotop/issues/57)
+
+## 0.5.20b1
+
+- Retry rejected Remocon plant reads on BSB and Galevo after 1, 5 and 15 minutes, capped at the configured polling interval. A successful refresh restores normal polling.
+- Include the retry count and last failure category in the gateway diagnostics without recording Remocon response text.
+
 ## 0.5.19
 
 - On supported Galevo hybrids, see **Standard**, **Heat pump only** or **Fast** under **Hot water** when there is no charging signal. Tap the mode to open the selector or the heading to open the water heater. Thanks to the [Hybrid Flex tester](https://github.com/thomasgregg/elco-aerotop/issues/54#issuecomment-8091014359) for checking both controls and spotting the standby reading.

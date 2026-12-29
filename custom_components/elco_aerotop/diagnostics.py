@@ -221,6 +221,7 @@ async def async_get_config_entry_diagnostics(
     return {
         **({"pressure_inputs": pressure} if pressure else {}),
         "schedule_checks": schedule_checks,
+        "poll_recovery": coordinator.poll_recovery,
         "capability_review": _capability_review(hass, entry),
         "status": "waiting_for_first_snapshot" if snapshot is None else "snapshot_available",
         "data": sanitize_diagnostics(snapshot, secrets),

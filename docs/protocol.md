@@ -61,6 +61,11 @@ certificate failure, rate limit or response with `Retry-After` skips this immedi
 for five minutes. See [availability and recovery](discovery.md#availability-and-recovery)
 for the schedule after a failed poll.
 
+An explicit `ok: false` or `success: false` without a recognized communication error
+raises `ElcoRequestRejectedError`. For core reads the coordinator requests an earlier
+poll through Home Assistant. The client skips the immediate retry for this rejection.
+Optional reads keep their own failure handling. A rejected write is never replayed.
+
 ## How changes are verified
 
 Each gateway processes one command at a time. Before a change, the coordinator stops
@@ -356,11 +361,22 @@ R2 supplies Features and the metadata and header probes. Galevo uses the mobile 
 write route with a fresh readback. The core cookie-authenticated item request renews its
 R2 session once on an authentication rejection, independently of mobile token renewal.
 
-Galevo enum values differ from the BSB constants used elsewhere in this document
-(APK `eZoneMode`/`eDhwMode`): zone modes are `0=Off, 1=ManualNight, 2=Manual, 3=TimeProg` and DHW
-modes are `0=Disabled, 1=Time Based, 2=Always active`. `ZoneState.from_galevo` normalizes them
-onto the canonical model values (Off→off, ManualNight→reduced, Manual→comfort,
-TimeProg→automatic; Disabled→off, Time Based→heat pump, Always active→performance).
+Galevo enum values differ from the BSB constants. Zone modes are `0=Off, 1=ManualNight,
+2=Manual, 3=TimeProg`. The verified writable DHW mappings are `0=Disabled` (off),
+`1=Time Based` (heat pump) and `2=Always active` (performance). The integration maps
+raw `DhwMode` values 3 (HC/HP), 4 (HC/HP 40 °C) and 5 (GREEN) to read-only states
+`hc_hp`, `hc_hp_40` and `eco`. Their internal codes are -3, -4 and 2, respectively.
+They stay out of the inverse write map. An advertised enum range alone does not
+confirm which choices the app permits.
+
+The standard DHW weekly program does not establish the GREEN timer or the
+current tariff signal. In these modes the water heater publishes no target or
+control features. The HC/HP 40 °C minimum is never used as an inferred target.
+No extra schedule is polled. The separate stored target can still report
+`DhwTimeProgComfortTemp`. See [issue #57](https://github.com/thomasgregg/elco-aerotop/issues/57).
+
+`ZoneState.from_galevo` maps Off, ManualNight, Manual and TimeProg to
+off, reduced, comfort and automatic respectively.
 Zones without a room probe can report a zero placeholder, which is suppressed when the
 feature map explicitly reports no room sensor.
 

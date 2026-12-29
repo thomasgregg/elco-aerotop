@@ -186,7 +186,17 @@
         }
       },
       "dhw_current_temperature": { "name": "Warmwassertemperatur" },
-      "dhw_operation": { "name": "Warmwasserbetrieb" },
+      "dhw_operation": {
+        "name": "Warmwasserbetrieb",
+        "state": {
+          "off": "Aus",
+          "heat_pump": "Zeitbasiert",
+          "eco": "Öko",
+          "performance": "Ständiger Betrieb",
+          "hc_hp": "Niedertarif (HC/HP)",
+          "hc_hp_40": "Niedertarif (HC/HP 40 °C)"
+        }
+      },
       "dhw_target_temperature": { "name": "Warmwasser-Solltemperatur" },
       "dhw_effective_target_temperature": { "name": "Warmwasser-Solltemperatur (effektiv)" },
       "energy_cooling_last_12_complete_months": { "name": "Energieverbrauch für Kühlung (letzte 12 vollständige Monate)" },
@@ -307,7 +317,13 @@
       "quiet_mode": { "name": "Leisemodus" }
     },
     "water_heater": {
-      "domestic_hot_water": { "name": "Warmwasser" }
+      "domestic_hot_water": {
+        "name": "Warmwasser",
+        "state": {
+          "hc_hp": "Niedertarif (HC/HP)",
+          "hc_hp_40": "Niedertarif (HC/HP 40 °C)"
+        }
+      }
     }
   }
 }

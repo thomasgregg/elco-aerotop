@@ -161,6 +161,10 @@ class ElcoResponseError(ElcoApiError):
         self.ambiguous = ambiguous
 
 
+class ElcoRequestRejectedError(ElcoResponseError):
+    """Remocon explicitly rejected a request without a specific error."""
+
+
 class ElcoGalevoPlantDataError(ElcoResponseError):
     """A Galevo plant read returned no usable data."""
 
@@ -372,7 +376,7 @@ class ElcoApiClient:
         if payload.get("ok") is False or payload.get("success") is False:
             if "communication error" in str(payload.get("message")).casefold():
                 raise ElcoResponseError("Communication error", ambiguous=True)
-            raise ElcoResponseError(f"Remocon rejected {operation}")
+            raise ElcoRequestRejectedError(f"Remocon rejected {operation}")
 
     async def _request_payload(
         self,

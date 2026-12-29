@@ -186,7 +186,7 @@ tokens, cookies, or unredacted payloads.
 |---|---|---|
 | **Room heating and cooling** | A thermostat per supported zone. Cooling controls follow the controller's cooling-active flag. | A thermostat per supported zone. The selected plant mode determines whether the thermostat controls heating or cooling. |
 | **Zone temperature targets** | Adjust comfort and reduced temperatures in the active season. | Adjust comfort and reduced temperatures in the active season. |
-| **Domestic hot water** | Native water heater with Off, On, and Eco where offered, plus comfort and reduced targets. | Native water heater with Disabled, Time Based, and Always active. Adjust scheduled comfort and economy, or the always-active target. |
+| **Domestic hot water** | Native water heater with Off, On, and Eco where offered, plus comfort and reduced targets. | Native water heater with Disabled, Time Based, and Always active. Eco (GREEN), HC/HP and HC/HP 40 °C are read-only when active. [Hot-water modes](docs/entities.md#domestic-hot-water-mapping). |
 | **Tank charge mode** | — | On [hybrid systems](docs/discovery.md#hybrid-tank-charge-mode), view the mode and choose Standard, Heat pump only or Fast when permitted. |
 | **Whole-system mode** | — | Select from the plant's offered modes, such as Summer, Winter, Heating Only, Cooling, Cooling Only, and Off. |
 | **Holidays** | View holidays in a read-only zone calendar. Start, extend, or cancel the current holiday. Zone 1 offers Reduced or Frost protection. | Enter plant-wide start and end dates. Use the Holiday switch to submit or cancel the period. |

@@ -24,6 +24,7 @@ from .api import (
     ElcoAuthenticationError,
     ElcoConnectionError,
     ElcoGalevoPlantDataError,
+    ElcoRequestRejectedError,
     ElcoResponseError,
     ElcoUserPayloadError,
 )
@@ -272,6 +273,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         self.dhw_output_active: bool | None = None
         self._write_refresh_task: asyncio.Task[Any] | None = None
         self._transient_failure_count = 0
+        self._last_poll_error: str | None = None
         self._optional_transient_failures = 0
         self._optional_retry_not_before = 0.0
         self._probe_failures: dict[str, tuple[str, float]] = {}
@@ -1457,6 +1459,17 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
     def _gateway_backoff(self) -> float:
         return max(0.0, self._gateway_retry_not_before - asyncio.get_running_loop().time())
 
+    @property
+    def poll_recovery(self) -> dict[str, int | str | None]:
+        """Expose only local counters and a safe category, even after recovery."""
+        return {
+            "retry_count": sum(
+                delay < self._scan_interval
+                for delay in _TRANSIENT_RECOVERY_DELAYS[: self._transient_failure_count]
+            ),
+            "last_error": self._last_poll_error,
+        }
+
     def _next_transient_recovery_delay(self) -> float:
         """Return a bounded recovery delay and advance the failure count."""
         index = self._transient_failure_count
@@ -1513,6 +1526,7 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
         """Track the last complete snapshot or shorten polling during zone recovery."""
         previously_unavailable = self.data.unavailable_zones if self.data is not None else ()
         if data.unavailable_zones:
+            self._last_poll_error = "partial_zones"
             delay = self._next_transient_recovery_delay()
             self.update_interval = timedelta(seconds=delay)
             if data.unavailable_zones != previously_unavailable:
@@ -1633,13 +1647,16 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                 self.start_deferred_discovery(plan, now, initial=initial)
             return updated_data
         except ElcoAuthenticationError as err:
+            self._last_poll_error = "authentication"
             raise ConfigEntryAuthFailed from err
         except ElcoConnectionError as err:
+            self._last_poll_error = "timeout" if err.timed_out else "connection"
             raise UpdateFailed(
                 str(err),
                 retry_after=self._next_transient_recovery_delay(),
             ) from err
         except ElcoResponseError as err:
+            self._last_poll_error = _failure_reason(err)
             if err.status == 429 or err.retry_after is not None:
                 delay = err.retry_after or _DEFAULT_RATE_LIMIT_DELAY
                 self._record_gateway_backoff(delay)
@@ -1647,13 +1664,17 @@ class ElcoDataUpdateCoordinator(DataUpdateCoordinator[ElcoData]):
                     str(err),
                     retry_after=delay,
                 ) from err
-            if isinstance(err, ElcoGalevoPlantDataError) or self._is_transient_response_error(err):
+            # Only failed core reads reach this path. Never replay a rejected command.
+            if isinstance(
+                err, (ElcoGalevoPlantDataError, ElcoRequestRejectedError)
+            ) or self._is_transient_response_error(err):
                 raise UpdateFailed(
                     str(err),
                     retry_after=self._next_transient_recovery_delay(),
                 ) from err
             raise UpdateFailed(str(err)) from err
         except ElcoApiError as err:
+            self._last_poll_error = "api_error"
             raise UpdateFailed(str(err)) from err
 
     @asynccontextmanager

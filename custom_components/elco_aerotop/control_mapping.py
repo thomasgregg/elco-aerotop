@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from .models import GALEVO_ZONE_OFF, SelectVariable
+from .models import (
+    DHW_MODE_ECO,
+    GALEVO_DHW_HC_HP,
+    GALEVO_DHW_HC_HP_40,
+    GALEVO_ZONE_OFF,
+    SelectVariable,
+)
 
 ZONE_MODE_PROTECTION = 0
 ZONE_MODE_AUTOMATIC = 1
@@ -11,7 +17,6 @@ ZONE_MODE_COMFORT = 3
 
 DHW_MODE_OFF = 0
 DHW_MODE_ON = 1
-DHW_MODE_ECO = 2
 # Galevo "Always active" — permanent comfort temperature, stronger than the
 # scheduled "on" mode. BSB never advertises it.
 DHW_MODE_PERFORMANCE = 3
@@ -29,6 +34,8 @@ _DHW_OPERATIONS = {
     DHW_MODE_ECO: "eco",
     DHW_MODE_PERFORMANCE: "performance",
 }
+_GALEVO_TARIFF_OPERATIONS = {GALEVO_DHW_HC_HP: "hc_hp", GALEVO_DHW_HC_HP_40: "hc_hp_40"}
+GALEVO_DHW_STATES = (*_DHW_OPERATIONS.values(), *_GALEVO_TARIFF_OPERATIONS.values())
 
 
 def _supported_values(variable: SelectVariable) -> set[int]:
@@ -105,8 +112,10 @@ def zone_mode_for_preset(variable: SelectVariable, preset: str) -> int:
     raise ValueError(f"Unsupported preset: {preset}")
 
 
-def dhw_operation(variable: SelectVariable) -> str | None:
+def dhw_operation(variable: SelectVariable, *, galevo: bool = False) -> str | None:
     """Translate the current ELCO DHW mode to a Home Assistant operation."""
+    if galevo and variable.value in _GALEVO_TARIFF_OPERATIONS:
+        return _GALEVO_TARIFF_OPERATIONS[variable.value]
     return _DHW_OPERATIONS.get(variable.value)
 
 

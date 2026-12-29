@@ -160,6 +160,24 @@ thermostat and desired-temperature sensor. Switching Eco → Comfort → Eco cha
 | Galevo | Disabled | `off` |
 | Galevo | Time Based | `heat_pump` |
 | Galevo | Always active | `performance` |
+| Galevo | Eco / GREEN | `eco` (read-only) |
+| Galevo | HC/HP | `hc_hp` (read-only) |
+| Galevo | HC/HP 40 °C | `hc_hp_40` (read-only) |
+
+When the ELCO app shows **Betriebsart ÖKO**, Home Assistant shows **Eco**.
+On systems with tariff control, **HC/HP** allows hot-water production during
+off-peak periods. **HC/HP 40 °C** also maintains a minimum outside those periods.
+The mode alone cannot tell Home Assistant whether the off-peak signal is active.
+
+All three modes appear only when the gateway reports them as active. The water
+heater shows the operation and measured tank temperature when available. Use
+the ELCO app for mode and temperature changes. These controls return in Home
+Assistant when the gateway reports a supported writable mode again.
+
+The separate stored target can still show the scheduled comfort setting. The
+water heater leaves its target blank. The effective target and scheduled period
+remain unavailable, even with schedule-aware editing enabled. The integration
+never assumes 40 °C is the current target.
 
 The native water heater exposes the operations offered by the gateway using stable codes.
 An existing mode select shows the controller's labels. Turn-on and turn-off actions require
@@ -292,7 +310,7 @@ unusable schedule when one is needed makes the reading unavailable. The integrat
 Home Assistant’s time zone. The pump and Home Assistant should use the same local time.
 By default, the water heater edits scheduled comfort in Time Based mode. Enable
 [schedule-aware editing](#schedule-aware-hot-water-target-opt-in) to follow the current
-period. The separate economy control always edits the reduced target.
+period. When available, the separate economy control edits the reduced target.
 
 **Domestic hot water scheduled period** is a Galevo reading with the states **Comfort** and
 **Reduced**. In Time Based mode the sensor mirrors the controller's weekly hot-water

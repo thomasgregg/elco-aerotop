@@ -29,6 +29,7 @@ interval is one hour. Reloading an entry restarts its schedule.
 
 | Frequency | BSB | Galevo |
 |---|---|---|
+| Recovery after a rejected core read | Retry the complete plant and zone snapshot after 1, 5 and 15 minutes | Use the same delays for plant reads. Keep healthy zones available if only one zone fails. |
 | Configured polling interval | Plant, zones, system items, plant health, live generator values, operating status and Q3, confirmed flow and return temperatures, cooling circuit 2 and fallback pressure when needed | Plant, zones, system items, plant health and EM20 status |
 | Hourly | Maintenance message, automated monitoring, controller clock, stored source outlet minimum, compressor and heater counters, cumulative energy, and discovery of unsupported live batches | DHW weekly program, gateway signal, online outdoor temperature and rolling consumption reports |
 | Every 24 hours | Plant, account and boiler details, raw circuit settings (700, 710, 712, 714, 720, 730), holiday level and the ten annual record groups | Plant metadata, bus inventory, hybrid tank charge mode and previous-year web metering |
@@ -80,6 +81,11 @@ after 60 seconds, 5 minutes and 15 minutes, then at the normal interval. Each wa
 at the configured interval. A complete refresh resets the sequence. A server-requested
 pause takes precedence, including for manual refreshes. If Remocon rejects renewed
 credentials, Home Assistant asks you to sign in again. See [request and retry limits](protocol.md#request-and-retry-limits).
+
+Diagnostics include `poll_recovery` for the current gateway. `retry_count` counts the
+shorter waits requested during the current recovery sequence. It returns to zero after
+a complete refresh. `last_error` retains the last failure category until another error
+or a reload. These fields use local state and contain no response text.
 
 ### Hybrid tank charge mode
 

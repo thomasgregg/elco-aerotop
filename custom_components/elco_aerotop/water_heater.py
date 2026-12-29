@@ -33,7 +33,7 @@ from .galevo import (
     editable_dhw_target_route,
     effective_dhw_target_temperature,
 )
-from .models import NumericVariable
+from .models import GALEVO_OBSERVED_DHW_MODES, NumericVariable
 
 
 class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
@@ -46,8 +46,14 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
         self._galevo = coordinator.data.discovery.system_type == SYSTEM_TYPE_GALEVO
 
     @property
+    def observed_mode(self) -> bool:
+        """Keep the live operation visible even without verified controls."""
+        mode = self.coordinator.data.plant.dhw_mode.value
+        return self._galevo and mode in GALEVO_OBSERVED_DHW_MODES
+
+    @property
     def available(self) -> bool:
-        return super().available and bool(self.supported_features)
+        return super().available and (self.observed_mode or bool(self.supported_features))
 
     @property
     def operation_list(self) -> list[str]:
@@ -63,7 +69,9 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
             plant.dhw_comfort_temperature.value is not None
             and plant.dhw_reduced_temperature.value is not None
         )
-        if plant.dhw_mode.value is None or (not self._galevo and not scheduled_ready):
+        if self.observed_mode or plant.dhw_mode.value is None:
+            return features
+        if not self._galevo and not scheduled_ready:
             return features
 
         operations = self.operation_list
@@ -109,6 +117,8 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
     @property
     def native_target_temperature(self) -> float | None:
         """Return the DHW target, following the weekly program when opted in."""
+        if self.observed_mode:
+            return None
         if self.coordinator.use_schedule_aware_dhw:
             # Show the target the plant actually heats toward: reduced inside
             # economy windows, the permanent setpoint when Always active,
@@ -167,7 +177,7 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
     @property
     def current_operation(self) -> str | None:
         """Return a stable Home Assistant operation value."""
-        return dhw_operation(self.coordinator.data.plant.dhw_mode)
+        return dhw_operation(self.coordinator.data.plant.dhw_mode, galevo=self._galevo)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         """Set the native target, preserving the default comfort behavior."""
@@ -223,7 +233,9 @@ def _create_entities(
     if not GALEVO_WRITES_ENABLED and coordinator.data.discovery.system_type == SYSTEM_TYPE_GALEVO:
         return
     heater = ElcoWaterHeater(coordinator)
-    if supports_native_water_heater(coordinator.data.plant) or heater.has_registry_entry(
-        "water_heater"
+    if (
+        heater.observed_mode
+        or supports_native_water_heater(coordinator.data.plant)
+        or heater.has_registry_entry("water_heater")
     ):
         async_add_entities([heater])

@@ -16,6 +16,7 @@ from custom_components.elco_aerotop.api import (
     ElcoApiClient,
     ElcoAuthenticationError,
     ElcoConnectionError,
+    ElcoRequestRejectedError,
     ElcoResponseError,
     _retry_after_seconds,
 )
@@ -276,6 +277,20 @@ async def test_core_read_retries_one_fast_connection_failure(monkeypatch) -> Non
     assert data.plant.outside_temperature == 5.5
     assert sum(call[1].endswith(get_data_path) for call in session.calls) == 2
     sleep.assert_awaited_once_with(1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flag", ["ok", "success"])
+async def test_core_rejection_is_typed_without_immediate_replay(flag):
+    session = FakeSession(
+        [*login_responses(), FakeResponse(json_data={flag: False, "message": "private"})]
+    )
+    client = ElcoApiClient(session, "user", "pass", "gateway", "https://example.test")
+    with pytest.raises(ElcoRequestRejectedError) as raised:
+        await client.async_get_data([1])
+    assert "private" not in str(raised.value)
+    path = GET_DATA_PATH.format(gateway_id="GATEWAY")
+    assert sum(call[1].endswith(path) for call in session.calls) == 1
 
 
 @pytest.mark.asyncio
