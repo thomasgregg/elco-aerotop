@@ -14,6 +14,7 @@ from test_galevo_beta import galevo_fixture as galevo_fixture
 from test_lifecycle import fake_gateway, make_entry
 
 from custom_components import elco_aerotop
+from custom_components.elco_aerotop.api import ElcoRequestRejectedError
 from custom_components.elco_aerotop.const import (
     BSB_DISCOVERY_GROUPS,
     BSB_ENERGY_HISTORY_ADDRESSES,
@@ -28,6 +29,7 @@ from custom_components.elco_aerotop.const import (
     MENU_ITEM_HP_STATUS_IDS,
     PLATFORMS,
 )
+from custom_components.elco_aerotop.diagnostics import async_get_config_entry_diagnostics
 from custom_components.elco_aerotop.entity import ElcoAerotopEntity
 from custom_components.elco_aerotop.operating_status import DHW_ADDRESS, STATUS_ADDRESS
 
@@ -134,6 +136,23 @@ async def _check_schedule(hass, api, entry, *, live, hourly, settings, daily, ma
     coordinator._hourly_due = coordinator._daily_due = coordinator._inventory_due = 0
     await check(*hourly, *daily, "async_read_features")
     await check()
+
+    # Both families must recover through HA without duplicating requests or discovery.
+    core = next(name for name in live if name in ("async_get_data", "async_get_galevo_data"))
+    read = getattr(api, core)
+    original = read.side_effect
+    api.reset_mock()
+    read.side_effect = ElcoRequestRejectedError("private response")
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert coordinator.last_exception.retry_after == 60
+    report = await async_get_config_entry_diagnostics(hass, entry)
+    assert report["poll_recovery"] == {"retry_count": 1, "last_error": "ElcoRequestRejectedError"}
+    assert _requests(api) == Counter([core])
+    read.side_effect = original
+    await check()
+    assert coordinator.last_update_success
+    assert coordinator.poll_recovery == {"retry_count": 0, "last_error": "ElcoRequestRejectedError"}
 
 
 async def test_bsb_polling_contract(hass, monkeypatch):

@@ -88,6 +88,7 @@ from homeassistant.helpers.update_coordinator import UpdateFailed  # noqa: E402
 from custom_components.elco_aerotop.api import (  # noqa: E402
     ElcoAuthenticationError,
     ElcoConnectionError,
+    ElcoRequestRejectedError,
     ElcoResponseError,
 )
 from custom_components.elco_aerotop.coordinator import (  # noqa: E402
@@ -506,6 +507,19 @@ async def test_ambiguous_write_with_failed_reconciliation_reports_unknown_outcom
 
 
 @pytest.mark.asyncio
+async def test_rejected_command_is_not_replayed_or_scheduled() -> None:
+    api = FakeApi([_data()], write_responses=[ElcoRequestRejectedError("rejected")])
+    coordinator = _coordinator(api)
+    coordinator.async_refresh = AsyncMock()
+    with pytest.raises(HomeAssistantError, match="rejected") as raised:
+        await coordinator.async_set_zone_mode(1, 2)
+    assert isinstance(raised.value.__cause__, ElcoRequestRejectedError)
+    assert len(api.write_calls) == api.get_data_calls == 1
+    coordinator.async_refresh.assert_not_awaited()
+    assert coordinator.poll_recovery == {"retry_count": 0, "last_error": None}
+
+
+@pytest.mark.asyncio
 async def test_ambiguous_write_honors_retry_after_without_reconciliation() -> None:
     api = FakeApi(
         [_data()],
@@ -724,6 +738,31 @@ async def test_core_poll_does_not_retry_connection_errors(monkeypatch) -> None:
     assert raised.value.retry_after == 60
     assert api.get_data_calls == 1
     sleep.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interval", [60, 120, 3600])
+async def test_rejected_reads_share_the_bounded_recovery_schedule(interval) -> None:
+    failure = ElcoRequestRejectedError("private")
+    api = FakeApi([failure, failure, failure, failure, _data(), failure])
+    coordinator = _coordinator(api)
+    coordinator._scan_interval = interval
+    retries = 0
+    for delay in (60, 300, 900, interval):
+        with pytest.raises(UpdateFailed) as raised:
+            await coordinator._async_update_data()
+        assert raised.value.retry_after == min(delay, interval)
+        retries += int(delay < interval)
+        assert coordinator.poll_recovery == {
+            "retry_count": retries,
+            "last_error": "ElcoRequestRejectedError",
+        }
+    await coordinator._async_update_data()
+    assert coordinator.poll_recovery["retry_count"] == 0
+    with pytest.raises(UpdateFailed) as raised:
+        await coordinator._async_update_data()
+    assert raised.value.retry_after == 60
+    assert api.get_data_calls == 6
 
 
 @pytest.mark.asyncio

@@ -2,7 +2,7 @@
 
 All notable changes to ELCO Heat Pumps for Home Assistant are documented here.
 
-## 0.5.20b1
+## 0.5.20b2
 
 - Show Eco (GREEN) and the measured tank temperature on Galevo water heaters when
   the ELCO app reports Eco. The hot-water operation sensor also reports `eco`.
@@ -11,6 +11,11 @@ All notable changes to ELCO Heat Pumps for Home Assistant are documented here.
   yet to be verified. Existing controls return when the mode changes back.
 - Keep existing scheduled comfort controls visible as unavailable when starting
   in Eco. No additional polling is required. [Report #57](https://github.com/thomasgregg/elco-aerotop/issues/57)
+
+## 0.5.20b1
+
+- Retry rejected Remocon plant reads on BSB and Galevo after 1, 5 and 15 minutes, capped at the configured polling interval. A successful refresh restores normal polling.
+- Include the retry count and last failure category in the gateway diagnostics without recording Remocon response text.
 
 ## 0.5.19
 
