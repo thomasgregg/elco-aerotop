@@ -418,9 +418,18 @@ async def test_dhw_mode_can_change_without_temperature_and_combined_changes_are_
 
 @pytest.mark.parametrize(
     ("value", "flags"),
-    [(3, {}), (4, {}), (5.1, {}), (True, {}), (5, {"invalid": True}), (5, {"error": True})],
+    [
+        (6, {}),
+        (3.1, {}),
+        (4.5, {}),
+        (5.1, {}),
+        (True, {}),
+        (3, {"available": False}),
+        (4, {"error": True}),
+        (5, {"invalid": True}),
+    ],
 )
-def test_galevo_eco_requires_an_exact_healthy_reading(value, flags):
+def test_observed_dhw_mode_requires_an_exact_healthy_reading(value, flags):
     plant = PlantState.from_galevo(
         {"DhwMode:0": {"value": value, "options": list(range(6)), **flags}}
     )
@@ -429,16 +438,20 @@ def test_galevo_eco_requires_an_exact_healthy_reading(value, flags):
     assert [option.value for option in plant.dhw_mode.options] == [0, 1, 3]
 
 
-async def test_galevo_green_is_observed_only_and_never_sent_as_a_command():
+@pytest.mark.parametrize(("raw", "state"), [(3, "hc_hp"), (4, "hc_hp_40"), (5, "eco")])
+async def test_galevo_observed_mode_never_sent_as_a_command(raw, state):
     client, session = _client()
     items = {
-        "DhwMode:0": {"value": 5.0, "options": list(range(6)), "readOnly": False},
+        "DhwMode:0": {"value": float(raw), "options": list(range(6)), "readOnly": False},
         "DhwTimeProgComfortTemp:0": {"value": 53},
         "DhwTimeProgEconomyTemp:0": {"value": 40},
         "DhwTemp:0": {"value": 55},
     }
     plant = PlantState.from_galevo(items)
-    assert dhw_operation(plant.dhw_mode) == "eco"
+    assert dhw_operation(plant.dhw_mode, galevo=True) == state
+    observed_mode = plant.dhw_mode.value
+    if raw in (3, 4):
+        assert dhw_operation(plant.dhw_mode) is None
     assert plant.dhw_enabled is True
     assert plant.dhw_mode.read_only
     for comfort, reduced, mode in [(52, None, None), (None, 39, None), (None, None, 1)]:
@@ -450,7 +463,9 @@ async def test_galevo_green_is_observed_only_and_never_sent_as_a_command():
     plant = PlantState.from_galevo(items)
     assert [option.value for option in plant.dhw_mode.options] == [0, 1, 3]
     with pytest.raises(ValueError, match="Unsupported DHW mode"):
-        await client.async_set_galevo_dhw_settings(plant, comfort=None, reduced=None, mode=2)
+        await client.async_set_galevo_dhw_settings(
+            plant, comfort=None, reduced=None, mode=observed_mode
+        )
     assert session.calls == []
 
 

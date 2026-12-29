@@ -32,7 +32,7 @@ from .const import (
     SYSTEM_TYPE_BSB,
     SYSTEM_TYPE_GALEVO,
 )
-from .control_mapping import dhw_operation
+from .control_mapping import GALEVO_DHW_STATES, dhw_operation
 from .coordinator import ElcoDataUpdateCoordinator
 from .entity import ElcoAerotopEntity, async_setup_platform_entities
 from .galevo import (
@@ -959,7 +959,11 @@ def _create_entities(
                 ElcoSensor(
                     coordinator,
                     "dhw_operation",
-                    lambda state: dhw_operation(state.plant.dhw_mode),
+                    lambda state: dhw_operation(
+                        state.plant.dhw_mode,
+                        galevo=state.discovery.system_type == SYSTEM_TYPE_GALEVO,
+                    ),
+                    enum_options=list(GALEVO_DHW_STATES),
                 )
             )
         if data.plant.dhw_target_temperature.value is not None:

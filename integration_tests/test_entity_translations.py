@@ -58,7 +58,7 @@ def test_translation_catalogs_cover_setup_options_and_entity_names(file):
         ), path
         if path[0] == "entity":
             assert path[-1] == "name" or (
-                path[1] in {"sensor", "select"} and path[-2] == "state"
+                path[1] in {"sensor", "select", "water_heater"} and path[-2] == "state"
             ), path
 
 

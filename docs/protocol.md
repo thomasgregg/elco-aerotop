@@ -364,12 +364,14 @@ R2 session once on an authentication rejection, independently of mobile token re
 Galevo enum values differ from the BSB constants. Zone modes are `0=Off, 1=ManualNight,
 2=Manual, 3=TimeProg`. The verified writable DHW mappings are `0=Disabled` (off),
 `1=Time Based` (heat pump) and `2=Always active` (performance). The integration maps
-raw `DhwMode=5` (GREEN) to the observed Home Assistant operation `eco`. It keeps
-this value out of the inverse write map. An advertised enum range alone does not
-confirm which choices the app permits. Raw 3 and 4 remain unsupported.
+raw `DhwMode` values 3 (HC/HP), 4 (HC/HP 40 °C) and 5 (GREEN) to read-only states
+`hc_hp`, `hc_hp_40` and `eco`. Their internal codes are -3, -4 and 2, respectively.
+They stay out of the inverse write map. An advertised enum range alone does not
+confirm which choices the app permits.
 
-The standard DHW weekly program does not establish the GREEN timer or its active
-setpoint. In GREEN, the water heater publishes no target or control features.
+The standard DHW weekly program does not establish the GREEN timer or the
+current tariff signal. In these modes the water heater publishes no target or
+control features. The HC/HP 40 °C minimum is never used as an inferred target.
 No extra schedule is polled. The separate stored target can still report
 `DhwTimeProgComfortTemp`. See [issue #57](https://github.com/thomasgregg/elco-aerotop/issues/57).
 

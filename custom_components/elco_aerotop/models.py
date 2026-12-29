@@ -399,11 +399,15 @@ class SelectVariable:
 GALEVO_ZONE_OFF = -2
 _GALEVO_ZONE_MODE_MAP: dict[int, int] = {0: GALEVO_ZONE_OFF, 1: 2, 2: 3, 3: 1}
 
-# Canonical Eco is also used by BSB. Galevo GREEN (raw 5) is observable,
-# but the advertised enum can include modes missing from the official app.
-# Keep it out of the verified bidirectional map and its inverse for writes.
+# Only a healthy current value confirms these modes. Use distinct internal
+# codes for tariff modes because canonical 3 already means performance.
 DHW_MODE_ECO = 2
-_GALEVO_DHW_GREEN_RAW = 5
+GALEVO_DHW_HC_HP = -3
+GALEVO_DHW_HC_HP_40 = -4
+_GALEVO_OBSERVED_DHW = {3: GALEVO_DHW_HC_HP, 4: GALEVO_DHW_HC_HP_40, 5: DHW_MODE_ECO}
+GALEVO_OBSERVED_DHW_MODES = frozenset(_GALEVO_OBSERVED_DHW.values())
+
+# Only verified writable operations belong in the bidirectional map.
 # Disabled -> off, Time Based -> heat_pump, Always active -> performance.
 _GALEVO_DHW_MODE_MAP: dict[int, int] = {0: 0, 1: 1, 2: 3}
 
@@ -762,8 +766,8 @@ class PlantState:
     ) -> str | None:
         """Check live support for a DHW target change or a proposed operation mode."""
         current_mode = self.dhw_mode.value
-        if current_mode == DHW_MODE_ECO or mode == DHW_MODE_ECO:
-            return "The Galevo Eco hot-water target is read-only"
+        if current_mode in GALEVO_OBSERVED_DHW_MODES or mode in GALEVO_OBSERVED_DHW_MODES:
+            return "The hot-water target is read-only in this Galevo mode"
         if current_mode is None and (comfort or reduced):
             return "Remocon did not return the current DHW mode"
         if (current_mode if mode is None else mode) == 3 and comfort:
@@ -817,9 +821,9 @@ class PlantState:
     def from_galevo(cls, items: dict[str, dict[str, Any]]) -> PlantState:
         """Build plant state from a Galevo remote dataItems response."""
         mode_item = _galevo_item(items, "DhwMode")
-        if _galevo_value(mode_item) == _GALEVO_DHW_GREEN_RAW:
-            # Neither a permanent target nor a weekly setpoint is verified for GREEN.
-            dhw_mode = SelectVariable(value=DHW_MODE_ECO, read_only=True)
+        raw_mode = _galevo_value(mode_item)
+        if raw_mode is not None and raw_mode.is_integer() and int(raw_mode) in _GALEVO_OBSERVED_DHW:
+            dhw_mode = SelectVariable(value=_GALEVO_OBSERVED_DHW[int(raw_mode)], read_only=True)
         else:
             dhw_mode = _galevo_select(
                 mode_item,

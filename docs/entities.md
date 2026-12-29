@@ -161,16 +161,23 @@ thermostat and desired-temperature sensor. Switching Eco → Comfort → Eco cha
 | Galevo | Time Based | `heat_pump` |
 | Galevo | Always active | `performance` |
 | Galevo | Eco / GREEN | `eco` (read-only) |
+| Galevo | HC/HP | `hc_hp` (read-only) |
+| Galevo | HC/HP 40 °C | `hc_hp_40` (read-only) |
 
-When the ELCO app shows **Betriebsart ÖKO** on a Galevo system, Home Assistant
-shows **Eco** and the measured tank temperature when available. Change modes in
-the ELCO app while Eco is active. The native water heater and the separate
-hot-water temperature controls are read-only in this mode.
+When the ELCO app shows **Betriebsart ÖKO**, Home Assistant shows **Eco**.
+On systems with tariff control, **HC/HP** allows hot-water production during
+off-peak periods. **HC/HP 40 °C** also maintains a minimum outside those periods.
+The mode alone cannot tell Home Assistant whether the off-peak signal is active.
 
-The stored target sensor can still show scheduled comfort. It does not establish
-which target Eco uses. The effective target and scheduled period stay unavailable
-until the controller returns to a supported mode for those readings. This also
-applies with schedule-aware editing enabled.
+All three modes appear only when the gateway reports them as active. The water
+heater shows the operation and measured tank temperature when available. Use
+the ELCO app for mode and temperature changes. These controls return in Home
+Assistant when the gateway reports a supported writable mode again.
+
+The separate stored target can still show the scheduled comfort setting. The
+water heater leaves its target blank. The effective target and scheduled period
+remain unavailable, even with schedule-aware editing enabled. The integration
+never assumes 40 °C is the current target.
 
 The native water heater exposes the operations offered by the gateway using stable codes.
 An existing mode select shows the controller's labels. Turn-on and turn-off actions require

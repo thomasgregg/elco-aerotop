@@ -1898,14 +1898,15 @@ async def test_effective_dhw_target_without_program(hass, galevo_fixture, mode, 
     assert entry.runtime_data._dhw_transition_unsub is None
 
 
+@pytest.mark.parametrize(("raw", "operation_name"), [(3, "hc_hp"), (4, "hc_hp_40"), (5, "eco")])
 @pytest.mark.parametrize("schedule_aware", [False, True])
 @pytest.mark.freeze_time("2026-12-07T12:00:00Z", real_asyncio=True)
-async def test_green_hot_water_is_observable_without_guessing_a_target(
-    hass, galevo_fixture, schedule_aware
+async def test_read_only_hot_water_is_observable_without_guessing_a_target(
+    hass, galevo_fixture, schedule_aware, raw, operation_name
 ):
     api, entry, items = galevo_fixture
     await hass.config.async_set_time_zone("Europe/Berlin")
-    items.update(_scheduled_dhw_items(5.0))
+    items.update(_scheduled_dhw_items(float(raw)))
     items["DhwMode:0"].update(options=list(range(6)), readOnly=False)
     items["DhwStorageTemperature:0"] = {"value": 48}
     items["DhwTemp:0"] = {"value": 55}
@@ -1930,9 +1931,9 @@ async def test_green_hot_water_is_observable_without_guessing_a_target(
     target = _target_id(hass)
     period = _target_id(hass, "dhw_scheduled_period")
 
-    def check_eco():
+    def check_read_only():
         state = hass.states.get(heater)
-        assert state.state == hass.states.get(operation).state == "eco"
+        assert state.state == hass.states.get(operation).state == operation_name
         assert state.attributes["current_temperature"] == 48
         assert state.attributes.get("temperature") is None
         assert not state.attributes.get("supported_features")
@@ -1940,7 +1941,7 @@ async def test_green_hot_water_is_observable_without_guessing_a_target(
         for entity in (period, target, legacy, comfort, reduced):
             assert hass.states.get(entity).state == "unavailable"
 
-    check_eco()
+    check_read_only()
     for command in (
         {"comfort": 51, "native_target": True},
         {"reduced": 39},
@@ -1953,31 +1954,36 @@ async def test_green_hot_water_is_observable_without_guessing_a_target(
     await coordinator.async_refresh()
     await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(heater).state == "heat_pump"
-    assert "eco" not in hass.states.get(heater).attributes["operation_list"]
+    assert set(hass.states.get(heater).attributes["operation_list"]) == {
+        "off",
+        "heat_pump",
+        "performance",
+    }
     assert float(hass.states.get(target).state) == 53
     assert hass.states.get(period).state == "comfort"
     assert float(hass.states.get(legacy).state) == 53
     with pytest.raises(HomeAssistantError):
         await coordinator.async_set_dhw(comfort=52, mode=2)
     # A change in the official app between display and the fresh pre-write read.
-    items["DhwMode:0"]["value"] = 5
+    items["DhwMode:0"]["value"] = raw
     with pytest.raises(HomeAssistantError):
         await coordinator.async_set_dhw(comfort=52, native_target=True)
     await hass.async_block_till_done(wait_background_tasks=True)
-    check_eco()
+    check_read_only()
     api.async_set_galevo_dhw_settings.assert_not_awaited()
     api.async_set_galevo_dhw_timeprog_temperatures.assert_not_awaited()
 
 
-async def test_green_without_options_or_setpoints_still_reports_operation(hass, galevo_fixture):
+@pytest.mark.parametrize(("raw", "operation"), [(3, "hc_hp"), (4, "hc_hp_40"), (5, "eco")])
+async def test_observed_mode_without_options_or_setpoints(hass, galevo_fixture, raw, operation):
     _, entry, items = galevo_fixture
-    items["DhwMode:0"] = {"value": 5, "readOnly": True}
+    items["DhwMode:0"] = {"value": raw, "readOnly": True}
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     heater = er.async_get(hass).async_get_entity_id(
         "water_heater", DOMAIN, f"{GATEWAY_ID}_domestic_hot_water"
     )
-    assert hass.states.get(heater).state == "eco"
+    assert hass.states.get(heater).state == operation
     items["DhwMode:0"]["invalid"] = True
     await entry.runtime_data.async_refresh()
     assert hass.states.get(heater).state == "unavailable"

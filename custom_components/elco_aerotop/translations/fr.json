@@ -186,7 +186,17 @@
         }
       },
       "dhw_current_temperature": { "name": "Température de l’eau chaude sanitaire" },
-      "dhw_operation": { "name": "Régime de l’eau chaude sanitaire" },
+      "dhw_operation": {
+        "name": "Régime de l’eau chaude sanitaire",
+        "state": {
+          "off": "Arrêt",
+          "heat_pump": "Programmé",
+          "eco": "Éco",
+          "performance": "Toujours actif",
+          "hc_hp": "Heures creuses (HC/HP)",
+          "hc_hp_40": "Heures creuses (HC/HP 40 °C)"
+        }
+      },
       "dhw_target_temperature": { "name": "Consigne de température de l’eau chaude sanitaire" },
       "dhw_effective_target_temperature": { "name": "Consigne effective de température de l’eau chaude sanitaire" },
       "energy_cooling_last_12_complete_months": { "name": "Énergie de rafraîchissement des 12 derniers mois complets" },
@@ -307,7 +317,13 @@
       "quiet_mode": { "name": "Mode silencieux" }
     },
     "water_heater": {
-      "domestic_hot_water": { "name": "Eau chaude sanitaire" }
+      "domestic_hot_water": {
+        "name": "Eau chaude sanitaire",
+        "state": {
+          "hc_hp": "Heures creuses (HC/HP)",
+          "hc_hp_40": "Heures creuses (HC/HP 40 °C)"
+        }
+      }
     }
   }
 }

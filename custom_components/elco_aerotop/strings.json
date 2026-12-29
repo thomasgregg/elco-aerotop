@@ -186,7 +186,17 @@
         }
       },
       "dhw_current_temperature": { "name": "Domestic hot water temperature" },
-      "dhw_operation": { "name": "Domestic hot water operation" },
+      "dhw_operation": {
+        "name": "Domestic hot water operation",
+        "state": {
+          "off": "Off",
+          "heat_pump": "Time Based",
+          "eco": "Eco",
+          "performance": "Always active",
+          "hc_hp": "Off-peak (HC/HP)",
+          "hc_hp_40": "Off-peak (HC/HP 40 °C)"
+        }
+      },
       "dhw_target_temperature": { "name": "Domestic hot water target temperature" },
       "dhw_effective_target_temperature": { "name": "Domestic hot water effective target temperature" },
       "energy_cooling_last_12_complete_months": { "name": "Cooling energy last 12 complete months" },
@@ -307,7 +317,13 @@
       "quiet_mode": { "name": "Quiet mode" }
     },
     "water_heater": {
-      "domestic_hot_water": { "name": "Domestic hot water" }
+      "domestic_hot_water": {
+        "name": "Domestic hot water",
+        "state": {
+          "hc_hp": "Off-peak (HC/HP)",
+          "hc_hp_40": "Off-peak (HC/HP 40 °C)"
+        }
+      }
     }
   }
 }
