@@ -399,12 +399,12 @@ class SelectVariable:
 GALEVO_ZONE_OFF = -2
 _GALEVO_ZONE_MODE_MAP: dict[int, int] = {0: GALEVO_ZONE_OFF, 1: 2, 2: 3, 3: 1}
 
-# Galevo DHW modes (0=Disabled, 1=Time Based, 2=Always active) normalized onto
-# the canonical DHW values (0=off, 1=on, 3=performance). Time Based is the
-# regular scheduled mode (comfort inside the program windows, reduced outside)
-# and maps to "on"; Always active keeps the comfort temperature permanently,
-# which is the strongest mode -> "performance". None of the three modes means
-# a permanent reduced setpoint, so canonical "eco" is unused on Galevo.
+# Canonical Eco is also used by BSB. Galevo GREEN (raw 5) is observable,
+# but the advertised enum can include modes missing from the official app.
+# Keep it out of the verified bidirectional map and its inverse for writes.
+DHW_MODE_ECO = 2
+_GALEVO_DHW_GREEN_RAW = 5
+# Disabled -> off, Time Based -> heat_pump, Always active -> performance.
 _GALEVO_DHW_MODE_MAP: dict[int, int] = {0: 0, 1: 1, 2: 3}
 
 # Fallback labels when a Galevo enum item arrives without optTexts (APK eZoneMode).
@@ -762,7 +762,9 @@ class PlantState:
     ) -> str | None:
         """Check live support for a DHW target change or a proposed operation mode."""
         current_mode = self.dhw_mode.value
-        if current_mode is None and comfort:
+        if current_mode == DHW_MODE_ECO or mode == DHW_MODE_ECO:
+            return "The Galevo Eco hot-water target is read-only"
+        if current_mode is None and (comfort or reduced):
             return "Remocon did not return the current DHW mode"
         if (current_mode if mode is None else mode) == 3 and comfort:
             if reduced:
@@ -814,11 +816,16 @@ class PlantState:
     @classmethod
     def from_galevo(cls, items: dict[str, dict[str, Any]]) -> PlantState:
         """Build plant state from a Galevo remote dataItems response."""
-        dhw_mode = _galevo_select(
-            _galevo_item(items, "DhwMode"),
-            remap=_GALEVO_DHW_MODE_MAP,
-            default_labels=_GALEVO_DHW_MODE_LABELS,
-        )
+        mode_item = _galevo_item(items, "DhwMode")
+        if _galevo_value(mode_item) == _GALEVO_DHW_GREEN_RAW:
+            # Neither a permanent target nor a weekly setpoint is verified for GREEN.
+            dhw_mode = SelectVariable(value=DHW_MODE_ECO, read_only=True)
+        else:
+            dhw_mode = _galevo_select(
+                mode_item,
+                remap=_GALEVO_DHW_MODE_MAP,
+                default_labels=_GALEVO_DHW_MODE_LABELS,
+            )
         storage_probe = _galevo_item(items, "DhwStorageTemperature")
         return cls(
             raw={"dataItems": items},

@@ -258,11 +258,7 @@ def _create_entities(
 ) -> None:
     entities: list[NumberEntity] = []
     galevo = coordinator.data.discovery.system_type == SYSTEM_TYPE_GALEVO
-    if (
-        galevo
-        and GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED
-        and supports_scheduled_dhw_comfort_write(coordinator.data)
-    ):
+    if galevo and GALEVO_DHW_SCHEDULED_COMFORT_WRITE_ENABLED:
         scheduled_comfort = ElcoTemperatureNumber(
             coordinator,
             "dhw_scheduled_comfort_temperature",
@@ -270,7 +266,9 @@ def _create_entities(
             coordinator.async_set_scheduled_dhw_comfort_temperature,
             available_fn=supports_scheduled_dhw_comfort_write,
         )
-        if not GALEVO_WRITES_ENABLED or scheduled_comfort.has_registry_entry("number"):
+        if scheduled_comfort.has_registry_entry("number") or (
+            not GALEVO_WRITES_ENABLED and supports_scheduled_dhw_comfort_write(coordinator.data)
+        ):
             entities.append(scheduled_comfort)
     if galevo and not GALEVO_WRITES_ENABLED:
         async_add_entities(entities)

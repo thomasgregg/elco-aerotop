@@ -160,6 +160,17 @@ thermostat and desired-temperature sensor. Switching Eco → Comfort → Eco cha
 | Galevo | Disabled | `off` |
 | Galevo | Time Based | `heat_pump` |
 | Galevo | Always active | `performance` |
+| Galevo | Eco / GREEN | `eco` (read-only) |
+
+When the ELCO app shows **Betriebsart ÖKO** on a Galevo system, Home Assistant
+shows **Eco** and the measured tank temperature when available. Change modes in
+the ELCO app while Eco is active. The native water heater and the separate
+hot-water temperature controls are read-only in this mode.
+
+The stored target sensor can still show scheduled comfort. It does not establish
+which target Eco uses. The effective target and scheduled period stay unavailable
+until the controller returns to a supported mode for those readings. This also
+applies with schedule-aware editing enabled.
 
 The native water heater exposes the operations offered by the gateway using stable codes.
 An existing mode select shows the controller's labels. Turn-on and turn-off actions require
@@ -292,7 +303,7 @@ unusable schedule when one is needed makes the reading unavailable. The integrat
 Home Assistant’s time zone. The pump and Home Assistant should use the same local time.
 By default, the water heater edits scheduled comfort in Time Based mode. Enable
 [schedule-aware editing](#schedule-aware-hot-water-target-opt-in) to follow the current
-period. The separate economy control always edits the reduced target.
+period. When available, the separate economy control edits the reduced target.
 
 **Domestic hot water scheduled period** is a Galevo reading with the states **Comfort** and
 **Reduced**. In Time Based mode the sensor mirrors the controller's weekly hot-water

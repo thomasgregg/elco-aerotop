@@ -2,6 +2,16 @@
 
 All notable changes to ELCO Heat Pumps for Home Assistant are documented here.
 
+## 0.5.20b1
+
+- Show Eco (GREEN) and the measured tank temperature on Galevo water heaters when
+  the ELCO app reports Eco. The hot-water operation sensor also reports `eco`.
+- Keep mode and temperature changes in the ELCO app during Eco. The effective
+  target and scheduled period stay unavailable because the Eco program has
+  yet to be verified. Existing controls return when the mode changes back.
+- Keep existing scheduled comfort controls visible as unavailable when starting
+  in Eco. No additional polling is required. [Report #57](https://github.com/thomasgregg/elco-aerotop/issues/57)
+
 ## 0.5.19
 
 - On supported Galevo hybrids, see **Standard**, **Heat pump only** or **Fast** under **Hot water** when there is no charging signal. Tap the mode to open the selector or the heading to open the water heater. Thanks to the [Hybrid Flex tester](https://github.com/thomasgregg/elco-aerotop/issues/54#issuecomment-8091014359) for checking both controls and spotting the standby reading.

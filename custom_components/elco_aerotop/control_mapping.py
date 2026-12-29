@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .models import GALEVO_ZONE_OFF, SelectVariable
+from .models import DHW_MODE_ECO, GALEVO_ZONE_OFF, SelectVariable
 
 ZONE_MODE_PROTECTION = 0
 ZONE_MODE_AUTOMATIC = 1
@@ -11,7 +11,6 @@ ZONE_MODE_COMFORT = 3
 
 DHW_MODE_OFF = 0
 DHW_MODE_ON = 1
-DHW_MODE_ECO = 2
 # Galevo "Always active" — permanent comfort temperature, stronger than the
 # scheduled "on" mode. BSB never advertises it.
 DHW_MODE_PERFORMANCE = 3

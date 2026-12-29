@@ -33,7 +33,7 @@ from .galevo import (
     editable_dhw_target_route,
     effective_dhw_target_temperature,
 )
-from .models import NumericVariable
+from .models import DHW_MODE_ECO, NumericVariable
 
 
 class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
@@ -46,8 +46,13 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
         self._galevo = coordinator.data.discovery.system_type == SYSTEM_TYPE_GALEVO
 
     @property
+    def galevo_eco(self) -> bool:
+        """Show observed GREEN operation even without any verified controls."""
+        return self._galevo and self.coordinator.data.plant.dhw_mode.value == DHW_MODE_ECO
+
+    @property
     def available(self) -> bool:
-        return super().available and bool(self.supported_features)
+        return super().available and (self.galevo_eco or bool(self.supported_features))
 
     @property
     def operation_list(self) -> list[str]:
@@ -63,7 +68,9 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
             plant.dhw_comfort_temperature.value is not None
             and plant.dhw_reduced_temperature.value is not None
         )
-        if plant.dhw_mode.value is None or (not self._galevo and not scheduled_ready):
+        if self.galevo_eco or plant.dhw_mode.value is None:
+            return features
+        if not self._galevo and not scheduled_ready:
             return features
 
         operations = self.operation_list
@@ -109,6 +116,8 @@ class ElcoWaterHeater(ElcoAerotopEntity, WaterHeaterEntity):
     @property
     def native_target_temperature(self) -> float | None:
         """Return the DHW target, following the weekly program when opted in."""
+        if self.galevo_eco:
+            return None
         if self.coordinator.use_schedule_aware_dhw:
             # Show the target the plant actually heats toward: reduced inside
             # economy windows, the permanent setpoint when Always active,
@@ -223,7 +232,9 @@ def _create_entities(
     if not GALEVO_WRITES_ENABLED and coordinator.data.discovery.system_type == SYSTEM_TYPE_GALEVO:
         return
     heater = ElcoWaterHeater(coordinator)
-    if supports_native_water_heater(coordinator.data.plant) or heater.has_registry_entry(
-        "water_heater"
+    if (
+        heater.galevo_eco
+        or supports_native_water_heater(coordinator.data.plant)
+        or heater.has_registry_entry("water_heater")
     ):
         async_add_entities([heater])

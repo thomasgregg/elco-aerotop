@@ -356,11 +356,20 @@ R2 supplies Features and the metadata and header probes. Galevo uses the mobile 
 write route with a fresh readback. The core cookie-authenticated item request renews its
 R2 session once on an authentication rejection, independently of mobile token renewal.
 
-Galevo enum values differ from the BSB constants used elsewhere in this document
-(APK `eZoneMode`/`eDhwMode`): zone modes are `0=Off, 1=ManualNight, 2=Manual, 3=TimeProg` and DHW
-modes are `0=Disabled, 1=Time Based, 2=Always active`. `ZoneState.from_galevo` normalizes them
-onto the canonical model values (Off→off, ManualNight→reduced, Manual→comfort,
-TimeProg→automatic; Disabled→off, Time Based→heat pump, Always active→performance).
+Galevo enum values differ from the BSB constants. Zone modes are `0=Off, 1=ManualNight,
+2=Manual, 3=TimeProg`. The verified writable DHW mappings are `0=Disabled` (off),
+`1=Time Based` (heat pump) and `2=Always active` (performance). The integration maps
+raw `DhwMode=5` (GREEN) to the observed Home Assistant operation `eco`. It keeps
+this value out of the inverse write map. An advertised enum range alone does not
+confirm which choices the app permits. Raw 3 and 4 remain unsupported.
+
+The standard DHW weekly program does not establish the GREEN timer or its active
+setpoint. In GREEN, the water heater publishes no target or control features.
+No extra schedule is polled. The separate stored target can still report
+`DhwTimeProgComfortTemp`. See [issue #57](https://github.com/thomasgregg/elco-aerotop/issues/57).
+
+`ZoneState.from_galevo` maps Off, ManualNight, Manual and TimeProg to
+off, reduced, comfort and automatic respectively.
 Zones without a room probe can report a zero placeholder, which is suppressed when the
 feature map explicitly reports no room sensor.
 
