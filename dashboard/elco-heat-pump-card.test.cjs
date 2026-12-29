@@ -964,6 +964,73 @@ test("hidden priority survives unrelated edits and missing-mode help reflects th
   }
 });
 
+test("observed Galevo operations replace only automatic tank targets and open the displayed source",async()=>{
+  const card=makeCard();
+  const field=card.fields.waterTarget={...mockVisibilityElement({source:"waterTarget",option:"targets"}),
+    setAttribute(){},hasAttribute:()=>false};
+  card.visibility=[field];
+  const heading={dataset:{control:"waterHeater"}};
+  card.controls=[heading];
+  const row=(entity_id,key)=>({entity_id,unique_id:"TEST_"+key,platform:"elco_aerotop",device_id:"example"});
+  const heater=row("water_heater.renamed","domestic_hot_water");
+  const operation=row("sensor.mode","dhw_operation");
+  const current=row("sensor.effective","dhw_effective_target_temperature");
+  const stored=row("sensor.comfort","dhw_target_temperature");
+  const hass={states:{},language:"en",connection:{connected:true},callWS:async()=>hass.entities};
+  hass.states[current.entity_id]=state("unavailable");
+  hass.states[stored.entity_id]=state("47",{unit_of_measurement:"°C"});
+  const render=async(rows,mode,features=0,config={})=>{
+    hass.entities=Object.fromEntries(rows.map(r=>[r.entity_id,r]));
+    hass.states[operation.entity_id]=state(mode);
+    hass.states[heater.entity_id]=state(mode,{supported_features:features,temperature:47,temperature_unit:"°C"});
+    card.setConfig({device_id:"example",...config});
+    card.hass=hass;
+    await card._record.promise;
+  };
+  const check=(text,id)=>{
+    assert.equal(field.textContent,text);
+    assert.equal(field.dataset.entity,id);
+    assert.equal(field.classList.contains("sourceless"),false);
+  };
+  for (const [mode,label] of [["eco","Eco"],["hc_hp","HC/HP"],["hc_hp_40","HC/HP 40 °C"]]){
+    await render([heater,operation,current,stored],mode);
+    check(label,operation.entity_id);
+    assert.equal(heading.dataset.entity,heater.entity_id);
+    await render([heater,stored],mode);
+    check(label,heater.entity_id);
+    await render([operation],mode);
+    check(label,operation.entity_id);
+    assert.equal(heading.disabled,true);
+    await render([heater,operation,stored],mode,0,{entities:{waterTarget:stored.entity_id}});
+    check("Tank target 47.0\u00a0°C",stored.entity_id);
+    await render([heater,operation,stored],mode,0,{show_targets:false});
+    assert.equal(field.hidden,true);
+  }
+  // BSB Eco exposes a native target. A matching state string alone is insufficient.
+  await render([heater],"eco",1);
+  check("Tank target 47.0\u00a0°C",heater.entity_id);
+  await render([heater,operation,current,stored],"eco");
+  for (const [language,label] of [["de","Öko"],["fr-CH","Éco"],["it","Eco"]]){
+    hass.language=language;card.hass=hass;check(label,operation.entity_id);
+  }
+  hass.language="en";
+  hass.connection.connected=false;card.hass=hass;
+  check("N/A",operation.entity_id);
+  hass.connection.connected=true;
+  hass.states[heater.entity_id]=state("performance",{supported_features:3});
+  card.hass=hass;
+  check("N/A",operation.entity_id);
+  hass.states[operation.entity_id]=state("eco",{restored:true});
+  hass.states[heater.entity_id]=state("unavailable");
+  card.hass=hass;
+  check("Tank target N/A",current.entity_id);
+  hass.states[operation.entity_id]=state("heat_pump");
+  hass.states[heater.entity_id]=state("heat_pump",{supported_features:3});
+  hass.states[current.entity_id]=state("52",{unit_of_measurement:"°C"});
+  card.hass=hass;
+  check("Tank target 52.0\u00a0°C",current.entity_id);
+});
+
 test("effective tank target wins by capability, never by temperature or registry order",()=>{
   const {rows,add,hass}=priorityFixture();
   add("sensor.stored","dhw_target_temperature","53");

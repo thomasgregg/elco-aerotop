@@ -25,7 +25,9 @@ The room target belongs to the selected heating zone. When its thermostat report
 
 The card automatically shows measured circuit supply for the primary circuit. For another zone, you can assign a measured supply sensor in the card editor.
 
-On Galevo the card prefers the read-only **Domestic hot water effective target temperature**. For example, the tank target may show 40 °C at night while opening the water heater still shows the editable comfort setting of 53 °C. Use the economy control to change the night setting. When the effective sensor is present but unavailable, the card shows **N/A**. Without that sensor the card uses the stored target, comfort number or water-heater target in that order. Explicit selections always take priority.
+On Galevo, **Eco**, **HC/HP** or **HC/HP 40 °C** replaces the automatic tank target while that mode is active. The 40 °C is part of the mode name. The measured tank temperature and charging status stay in place. Tap the mode for its Home Assistant details. Tap **Hot water** to open the water heater.
+
+In other Galevo modes the card prefers the read-only **Domestic hot water effective target temperature**. For example, the tank target may show 40 °C at night while opening the water heater still shows the editable comfort setting of 53 °C. Use the economy control to change the night setting. When the effective sensor is present but unavailable, the card shows **N/A**. Without that sensor the card uses the stored target, comfort number or water-heater target in that order. Explicit selections always take priority.
 
 To edit the same target from the native Galevo water heater, enable
 [schedule-aware editing](entities.md#schedule-aware-hot-water-target-opt-in).

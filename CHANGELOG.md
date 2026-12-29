@@ -2,6 +2,15 @@
 
 All notable changes to ELCO Heat Pumps for Home Assistant are documented here.
 
+## 0.5.20b3
+
+- The Flow card shows **Eco**, **HC/HP** or **HC/HP 40 °C** in the tank target
+  line when a Galevo system reports one of those modes. Tap the label to see
+  the mode details. A stored comfort setting no longer appears as the automatic
+  target in those modes when the effective target sensor is disabled.
+- Manual target selections still take priority. Charging, measured temperature
+  and BSB Eco targets keep their existing behavior.
+
 ## 0.5.20b2
 
 - Show Eco (GREEN), HC/HP or HC/HP 40 °C on the Galevo water heater and

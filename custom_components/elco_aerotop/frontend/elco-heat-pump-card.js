@@ -256,6 +256,7 @@ const CARD_MESSAGES = {
     hkTarget: "Supply target",
     roomTarget: "Room target",
     waterTarget: "Tank target",
+    dhwEco: "Eco",
     comfort: "Comfort",
     reduced: "Reduced",
     automaticMode: "Automatic",
@@ -378,6 +379,7 @@ const CARD_MESSAGES = {
     hkTarget: "Vorlauf-Soll",
     roomTarget: "Raum-Soll",
     waterTarget: "Speicher-Soll",
+    dhwEco: "Öko",
     comfort: "Komfort",
     reduced: "Reduziert",
     automaticMode: "Automatik",
@@ -500,6 +502,7 @@ const CARD_MESSAGES = {
     hkTarget: "Cons. départ",
     roomTarget: "Cons. amb.",
     waterTarget: "Cons. ballon",
+    dhwEco: "Éco",
     comfort: "Confort",
     reduced: "Réduit",
     automaticMode: "Auto",
@@ -693,7 +696,11 @@ function resolveSources(rows, config, zone) {
       break;
     }
   }
-  for (const [role,key] of [["thermostat","climate:zone_"+zone+"_thermostat"],["waterHeater","water_heater:domestic_hot_water"]]) {
+  for (const [role,key] of [
+    ["thermostat","climate:zone_"+zone+"_thermostat"],
+    ["waterHeater","water_heater:domestic_hot_water"],
+    ["dhwOperation","sensor:dhw_operation"],
+  ]) {
     const row=indexed.get(key);
     if(row) result[role]={id:row.entity_id};
   }
@@ -740,6 +747,25 @@ function sample(hass, binding) {
   const value = binding.attr ? entity.attributes[binding.attr] : entity.state;
   if (value == null || unavailable.has(String(value))) return null;
   return {value,entity};
+}
+// A configured operation is independent of tank charging. Only Galevo publishes
+// dhw_operation. Its three observed modes also keep a featureless heater available,
+// unlike BSB Eco, which has a native control and a valid target.
+function observedDhwMode(hass, sources, t) {
+  const operation = sample(hass, sources.dhwOperation);
+  const heater = sample(hass, sources.waterHeater);
+  const fallback = heater?.entity.attributes?.supported_features === 0 ? heater : null;
+  const mode = operation ?? fallback;
+  if (!mode) return null;
+  const role = operation ? "dhwOperation" : "waterHeater";
+  // During a mode change the two entities may update in separate HA events.
+  if (operation && heater && operation.value !== heater.value) return {role, text:t("na")};
+  switch (mode.value) {
+    case "eco": return {role, text:t("dhwEco")};
+    case "hc_hp": return {role, text:"HC/HP"};
+    case "hc_hp_40": return {role, text:"HC/HP 40 °C"};
+    default: return null;
+  }
 }
 const TANK_MODES = new Map([
   ["standard", "tankStandard"], ["heat_pump_only", "tankPumpOnly"], ["fast", "tankFast"],
@@ -1147,6 +1173,8 @@ class ElcoHeatPumpCard extends DeviceView {
       maintenanceSummary:t(maintenance.summary),
     };
     for(const role of ["wpTarget","roomTarget","hkTarget","waterTarget"])values[role]=t(role)+" "+temp(role);
+    const dhwMode=cfg.entities?.waterTarget ? null : observedDhwMode(hass,src,t);
+    if(dhwMode)values.waterTarget=stop?t("na"):dhwMode.text;
     const storedComfort=src.roomTarget?.attr==="temperature" &&
       sample(hass,src.roomTarget)?.entity.attributes?.elco_target_source==="comfort";
     if(storedComfort)values.roomTarget=t("comfort")+" "+temp("roomTarget");
@@ -1179,7 +1207,8 @@ class ElcoHeatPumpCard extends DeviceView {
     // Other mapped readings still show N/A during a temporary outage.
     for(const el of this.visibility){
       const optionHidden=el.dataset.option?!visible[el.dataset.option]:false;
-      const sourceHidden=Boolean(el.dataset.source&&!hasReadingSource(hass,src[el.dataset.source]));
+      const source=el.dataset.source==="waterTarget" && dhwMode ? dhwMode.role : el.dataset.source;
+      const sourceHidden=Boolean(source&&!hasReadingSource(hass,src[source]));
       el.hidden=optionHidden;
       const idleTarget=el.dataset.source==="hkTarget" && circuitStandby && !special;
       el.classList.toggle("sourceless",sourceHidden || idleTarget);
@@ -1229,7 +1258,7 @@ class ElcoHeatPumpCard extends DeviceView {
       this.refreshButton.setAttribute("aria-label",this.refreshButton.title);
       this.refreshButton.setAttribute("aria-busy",String(Boolean(this._refreshing)));
     }
-    const aliases={pump:src.controller?"controller":"run",heat:heat===null?"request":"heat"};
+    const aliases={pump:src.controller?"controller":"run",heat:heat===null?"request":"heat",waterTarget:dhwMode?.role};
     for(const [key,el] of Object.entries(this.fields)){
       const id=key==="tank"?tank.id:src[aliases[key]??key]?.id;
       if(key==="tank")el.classList.toggle("sourceless",Boolean(tank.hidden));
